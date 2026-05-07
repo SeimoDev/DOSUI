@@ -48,3 +48,7 @@ export default defineApp({
 ```
 
 See `docs/` for API and compatibility notes.
+
+## License
+
+DOSUI is released under the GPL-3.0-only license. See [LICENSE](./LICENSE).

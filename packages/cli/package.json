@@ -3,6 +3,19 @@
   "version": "0.1.0",
   "description": "CLI for creating, developing, and building DOSUI apps.",
   "type": "module",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SeimoDev/DOSUI.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/SeimoDev/DOSUI/issues"
+  },
+  "homepage": "https://github.com/SeimoDev/DOSUI#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "dosui": "./dist/bin.js"
   },
@@ -17,7 +30,7 @@
   },
   "files": ["dist"],
   "scripts": {
-    "build": "tsup src/index.ts src/bin.ts --format esm --dts --sourcemap",
+    "build": "tsup src/index.ts src/bin.ts --format esm --dts --sourcemap --clean",
     "dosui": "tsx src/bin.ts"
   },
   "dependencies": {

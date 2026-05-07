@@ -3,6 +3,19 @@
   "version": "0.1.0",
   "description": "IE11-compatible DOM renderer and browser adapter for DOSUI.",
   "type": "module",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SeimoDev/DOSUI.git",
+    "directory": "packages/web"
+  },
+  "bugs": {
+    "url": "https://github.com/SeimoDev/DOSUI/issues"
+  },
+  "homepage": "https://github.com/SeimoDev/DOSUI#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -19,8 +32,8 @@
   },
   "files": ["dist"],
   "scripts": {
-    "build": "tsup src/index.ts --format esm,cjs --dts --sourcemap",
-    "build:legacy": "tsup src/legacy.ts --format iife --globalName DOSUIWeb --target es5 --platform browser --outDir dist/legacy --no-dts"
+    "build": "tsup src/index.ts --format esm,cjs --dts --sourcemap --clean",
+    "build:legacy": "tsup src/legacy.ts --format iife --globalName DOSUIWeb --target es5 --platform browser --outDir dist/legacy --no-dts --clean"
   },
   "dependencies": {
     "@dosui/core": "workspace:*",
