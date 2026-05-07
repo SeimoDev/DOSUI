@@ -155,6 +155,18 @@ export class DosRuntime<TState extends Record<string, unknown> = Record<string, 
       if (sequence === "shift+tab") {
         return Promise.resolve(this.moveFocus(-1));
       }
+      var focus = this.currentFocusRegion();
+      if (focus && !focus.disabled && focus.onKey) {
+        var runtime = this;
+        try {
+          return Promise.resolve(focus.onKey(event)).then(function () {
+            runtime.needsReload = true;
+            return true;
+          });
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      }
       return Promise.resolve(false);
     }
     try {

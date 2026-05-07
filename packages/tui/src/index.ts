@@ -138,6 +138,12 @@ export function ansiToDosKeyEvent(data: Buffer): DosKeyEvent | undefined {
   if (text === "\t") {
     return { name: "tab", raw: data };
   }
+  if (text === "\u007f" || text === "\b") {
+    return { name: "backspace", raw: data };
+  }
+  if (text === "\u001b[3~") {
+    return { name: "delete", raw: data };
+  }
   if (text === "\u001b") {
     return { name: "esc", raw: data };
   }

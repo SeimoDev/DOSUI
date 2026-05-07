@@ -38,6 +38,7 @@ export default defineConfig({
   mouse: {
     enabled: true,
     hideSystemCursor: true,
+    cursor: "cell",
     hoverSelection: true,
     click: true
   },

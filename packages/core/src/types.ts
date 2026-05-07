@@ -96,9 +96,12 @@ export interface CrtEffectConfig {
   refreshRateMs: number;
 }
 
+export type MouseCursorMode = "cell" | "hidden" | "system";
+
 export interface MouseConfig {
   enabled: boolean;
   hideSystemCursor: boolean;
+  cursor?: MouseCursorMode;
   hoverSelection: boolean;
   click: boolean;
 }
@@ -235,6 +238,7 @@ export interface FocusRegion {
   rect: Rect;
   disabled?: boolean;
   description?: string;
+  onKey?: DosKeyHandler;
 }
 
 export interface FocusApi {
@@ -422,7 +426,9 @@ export interface SearchOptions {
   width?: number;
   label?: string;
   value?: string;
+  getValue?: () => string;
   placeholder?: string;
+  onChange?: (value: string) => void | Promise<void>;
 }
 
 export interface PaginationOptions {
@@ -442,9 +448,13 @@ export interface InputOptions {
   width: number;
   label?: string;
   value?: string | number | boolean;
+  getValue?: () => string | number | boolean | undefined;
   placeholder?: string;
+  inputType?: FormFieldType;
   disabled?: boolean;
   error?: string;
+  onChange?: (value: string | number | boolean) => void | Promise<void>;
+  onKey?: DosKeyHandler;
 }
 
 export interface DosUiApi {

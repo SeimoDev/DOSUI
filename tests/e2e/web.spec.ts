@@ -26,6 +26,22 @@ test("renders DOSUI app in browser", async ({ page }) => {
   await expect(pre).toHaveCSS("cursor", "none");
 });
 
+test("hooked mouse renders a glowing DOS cell cursor", async ({ page }) => {
+  await page.goto("/");
+  const pre = page.locator("pre");
+  const cursor = page.locator('[data-dosui-cursor="cell"]');
+  const cell = await cellPoint(pre, 10, 8);
+  await page.mouse.move(cell.x, cell.y);
+  await expect(cursor).toBeVisible();
+  await expect(pre).toHaveCSS("cursor", "none");
+  const box = await cursor.boundingBox();
+  if (!box) {
+    throw new Error("DOS cell cursor bounding box was not available");
+  }
+  expect(box.width).toBeGreaterThan(0);
+  expect(box.height).toBeGreaterThan(0);
+});
+
 test("mobile viewport keeps the character screen visible", async ({ page }) => {
   await page.goto("/");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -52,6 +68,19 @@ test("mouse click selects a table row", async ({ page }) => {
   const cell = await cellPoint(pre, 5, 8);
   await page.mouse.click(cell.x, cell.y);
   await expect(pre).toContainText("DOSUI Customer Editor");
+});
+
+test("sample editor accepts focused keyboard edits", async ({ page }) => {
+  await page.goto("/");
+  const pre = page.locator("pre");
+  const cell = await cellPoint(pre, 5, 8);
+  await page.mouse.click(cell.x, cell.y);
+  await expect(pre).toContainText("DOSUI Customer Editor");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(pre).toContainText("Tab focus: name");
+  await page.keyboard.press("X");
+  await expect(pre).toContainText("Alpha ManufacturingX");
 });
 
 async function waitForServer(url: string): Promise<void> {

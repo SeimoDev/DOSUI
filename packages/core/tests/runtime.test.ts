@@ -80,4 +80,25 @@ describe("DosRuntime", function () {
     var back = await runtime.render();
     expect(back.buffer.toPlainText()).toContain("first");
   });
+
+  it("dispatches unbound keys to the focused region", async function () {
+    var app = defineApp({
+      state: { text: "" },
+      routes: {
+        home: defineRoute(function (ctx) {
+          ctx.focus.register({
+            id: "editor",
+            rect: { x: 0, y: 0, width: 10, height: 1 },
+            onKey: function (event) {
+              ctx.state.text += event.key || event.name;
+            }
+          });
+        })
+      }
+    });
+    var runtime = createRuntime(app);
+    await runtime.render();
+    expect(await runtime.dispatchKey({ name: "x", key: "x" })).toBe(true);
+    expect(runtime.state.text).toBe("x");
+  });
 });

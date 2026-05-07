@@ -6,8 +6,11 @@ import {
   type ChoiceOption,
   type DialogOptions,
   type DosContext,
+  type DosKeyEvent,
   type DosTheme,
   type DosUiApi,
+  type FormField,
+  type FormFieldType,
   type FormHandle,
   type FormOptions,
   type InputOptions,
@@ -180,9 +183,11 @@ export function renderForm(ctx: DosContext, options: FormOptions): FormHandle {
         y: rowY,
         width: inputWidth,
         value: value,
+        getValue: formFieldValue(options, field),
         placeholder: field.placeholder,
         disabled: field.disabled,
         error: errors[field.id],
+        onChange: formFieldChange(options, field),
         options: field.options || []
       });
     } else if (field.type === "checkbox") {
@@ -192,8 +197,10 @@ export function renderForm(ctx: DosContext, options: FormOptions): FormHandle {
         y: rowY,
         width: inputWidth,
         value: value,
+        getValue: formFieldValue(options, field),
         disabled: field.disabled,
-        error: errors[field.id]
+        error: errors[field.id],
+        onChange: formFieldChange(options, field)
       });
     } else {
       renderInput(ctx, {
@@ -201,10 +208,13 @@ export function renderForm(ctx: DosContext, options: FormOptions): FormHandle {
         x: inputX,
         y: rowY,
         width: field.width || inputWidth,
-        value: field.type === "password" && value ? repeat("*", String(value).length) : value,
+        value: value,
+        getValue: formFieldValue(options, field),
         placeholder: field.placeholder,
+        inputType: field.type || "text",
         disabled: field.disabled,
-        error: errors[field.id]
+        error: errors[field.id],
+        onChange: formFieldChange(options, field)
       });
     }
     if (errors[field.id]) {
@@ -402,7 +412,13 @@ export function renderSearch(ctx: DosContext, options: SearchOptions): string {
     y: y,
     width: Math.max(8, (options.width || 30) - label.length - 2),
     value: options.value || "",
-    placeholder: options.placeholder || "type keyword"
+    getValue: options.getValue,
+    placeholder: options.placeholder || "type keyword",
+    onChange: options.onChange
+      ? function (value) {
+          return options.onChange ? options.onChange(String(value)) : undefined;
+        }
+      : undefined
   });
 }
 
@@ -422,10 +438,18 @@ export function renderPagination(ctx: DosContext, options: PaginationOptions): {
 export function renderInput(ctx: DosContext, options: InputOptions): string {
   var theme = ctx.theme.current();
   var inputFocusId = focusId("input", options.id);
-  registerFocusRegion(ctx, inputFocusId, { x: options.x, y: options.y, width: options.width, height: options.error ? 2 : 1 }, options.label || options.id);
+  registerFocusRegion(
+    ctx,
+    inputFocusId,
+    { x: options.x, y: options.y, width: options.width, height: options.error ? 2 : 1 },
+    options.label || options.id,
+    options.disabled,
+    options.onKey || (options.onChange ? createInputKeyHandler(options) : undefined)
+  );
   var focused = ctx.focus.isFocused(inputFocusId);
-  var raw = options.value === undefined || options.value === null || options.value === "" ? options.placeholder || "" : String(options.value);
-  var value = options.value === undefined || options.value === null ? "" : String(options.value);
+  var value = currentInputText(options);
+  var placeholder = value === "" && options.placeholder ? options.placeholder : "";
+  var raw = placeholder || (options.inputType === "password" && value ? repeat("*", value.length) : value);
   var fg = options.disabled ? theme.muted : value ? theme.foreground : theme.muted;
   if (options.label) {
     ctx.screen.print(options.label, { x: options.x, y: options.y, width: Math.min(options.label.length, options.width), fg: theme.foreground });
@@ -445,27 +469,47 @@ export function renderInput(ctx: DosContext, options: InputOptions): string {
 }
 
 export function renderSelect(ctx: DosContext, options: InputOptions & { options: ChoiceOption[] }): string {
-  var value = options.value === undefined || options.value === null ? "" : String(options.value);
+  var value = currentInputText(options);
   var selected = findOption(options.options, value);
-  return renderInput(
+  renderInput(
     ctx,
     Object.assign({}, options, {
       value: selected ? selected.label : value,
-      placeholder: options.placeholder || "select"
+      getValue: undefined,
+      placeholder: options.placeholder || "select",
+      onChange: undefined,
+      onKey: !options.disabled && options.onChange ? createSelectKeyHandler(options) : undefined
     })
   );
+  return value;
 }
 
 export function renderCheckbox(ctx: DosContext, options: InputOptions): boolean {
   var theme = ctx.theme.current();
-  var checked = options.value === true || options.value === "true" || options.value === 1;
+  var checkboxFocusId = focusId("checkbox", options.id);
+  var checked = checkedInput(options);
   var text = "[" + (checked ? "x" : " ") + "]" + (options.label ? " " + options.label : "");
+  registerFocusRegion(
+    ctx,
+    checkboxFocusId,
+    { x: options.x, y: options.y, width: options.width, height: options.error ? 2 : 1 },
+    options.label || options.id,
+    options.disabled,
+    options.onChange ? createCheckboxKeyHandler(options) : undefined
+  );
+  if (options.onChange && !options.disabled) {
+    registerClickRegion(ctx, checkboxFocusId, { x: options.x, y: options.y, width: Math.max(3, options.width), height: 1 }, function () {
+      return options.onChange ? options.onChange(!checkedInput(options)) : undefined;
+    });
+  }
+  var focused = ctx.focus.isFocused(checkboxFocusId);
   ctx.screen.print(text, {
     x: options.x,
     y: options.y,
     width: options.width,
-    fg: options.disabled ? theme.muted : theme.foreground,
-    bg: theme.background
+    fg: options.disabled ? theme.muted : focused ? theme.selectionForeground : theme.foreground,
+    bg: focused ? theme.selectionBackground : theme.background,
+    bold: focused
   });
   if (options.error) {
     ctx.screen.print(options.error, { x: options.x, y: options.y + 1, width: options.width, fg: theme.danger });
@@ -556,16 +600,191 @@ function registerClickRegion(ctx: DosContext, id: string, rect: Rect, onClick: (
   });
 }
 
-function registerFocusRegion(ctx: DosContext, id: string, rect: Rect, description?: string): void {
+function registerFocusRegion(
+  ctx: DosContext,
+  id: string,
+  rect: Rect,
+  description?: string,
+  disabled?: boolean,
+  onKey?: (event: DosKeyEvent) => void | Promise<void>
+): void {
   ctx.focus.register({
     id: id,
     rect: rect,
-    description: description
+    description: description,
+    disabled: disabled,
+    onKey: onKey
   });
 }
 
 function focusId(kind: string, id: string): string {
   return kind + ":" + id;
+}
+
+function createInputKeyHandler(options: InputOptions): (event: DosKeyEvent) => void | Promise<void> {
+  return function (event) {
+    if (!options.onChange || options.disabled) {
+      return undefined;
+    }
+    var value = currentInputText(options);
+    var next = value;
+    if (event.name === "backspace") {
+      next = value.slice(0, Math.max(0, value.length - 1));
+    } else if (event.name === "delete") {
+      next = "";
+    } else {
+      var input = printableInput(event);
+      if (input === undefined || !acceptsInput(options.inputType, input, value)) {
+        return undefined;
+      }
+      next = value + input;
+    }
+    return options.onChange(coerceInputValue(options.inputType, next));
+  };
+}
+
+function createSelectKeyHandler(options: InputOptions & { options: ChoiceOption[] }): (event: DosKeyEvent) => void | Promise<void> {
+  return function (event) {
+    if (!options.onChange || options.disabled) {
+      return undefined;
+    }
+    var direction = 0;
+    if (event.name === "down" || event.name === "right" || event.name === "space" || event.name === "enter") {
+      direction = 1;
+    } else if (event.name === "up" || event.name === "left") {
+      direction = -1;
+    }
+    if (!direction) {
+      return undefined;
+    }
+    var choices = enabledOptions(options.options || []);
+    if (choices.length === 0) {
+      return undefined;
+    }
+    var index = optionIndex(choices, currentInputText(options));
+    var next = index < 0 ? (direction > 0 ? 0 : choices.length - 1) : (index + direction + choices.length) % choices.length;
+    return options.onChange(choices[next].value);
+  };
+}
+
+function createCheckboxKeyHandler(options: InputOptions): (event: DosKeyEvent) => void | Promise<void> {
+  return function (event) {
+    if (!options.onChange || options.disabled) {
+      return undefined;
+    }
+    if (event.name !== "space" && event.name !== "enter") {
+      return undefined;
+    }
+    return options.onChange(!checkedInput(options));
+  };
+}
+
+function formFieldValue(options: FormOptions, field: FormField): () => string | number | boolean {
+  return function () {
+    var rawValue =
+      options.values && options.values[field.id] !== undefined
+        ? options.values[field.id]
+        : field.value !== undefined
+          ? field.value
+          : field.type === "checkbox"
+            ? false
+            : "";
+    return normalizeFormValue(rawValue);
+  };
+}
+
+function formFieldChange(options: FormOptions, field: FormField): (value: string | number | boolean) => void {
+  return function (value) {
+    var next = coerceFieldValue(field.type, value);
+    if (options.values) {
+      options.values[field.id] = next;
+    }
+    field.value = next as FormField["value"];
+  };
+}
+
+function currentInputText(options: InputOptions): string {
+  var value = options.getValue ? options.getValue() : options.value;
+  return value === undefined || value === null ? "" : String(value);
+}
+
+function checkedInput(options: InputOptions): boolean {
+  var value = options.getValue ? options.getValue() : options.value;
+  return value === true || value === "true" || value === 1;
+}
+
+function printableInput(event: DosKeyEvent): string | undefined {
+  if (event.ctrl || event.alt || event.meta) {
+    return undefined;
+  }
+  if (event.name === "space") {
+    return " ";
+  }
+  var key = event.key || event.name;
+  if (!key || key === "Dead") {
+    return undefined;
+  }
+  if (/^(backspace|delete|enter|esc|tab|up|down|left|right|home|end|pageup|pagedown)$/i.test(key)) {
+    return undefined;
+  }
+  return visualWidth(key) > 0 ? key : undefined;
+}
+
+function acceptsInput(type: FormFieldType | undefined, input: string, current: string): boolean {
+  if (type !== "number") {
+    return input.indexOf("\r") < 0 && input.indexOf("\n") < 0;
+  }
+  if (/^[0-9]$/.test(input)) {
+    return true;
+  }
+  if (input === "." && current.indexOf(".") < 0) {
+    return true;
+  }
+  if ((input === "-" || input === "+") && current.length === 0) {
+    return true;
+  }
+  return false;
+}
+
+function coerceInputValue(type: FormFieldType | undefined, value: string): string | number {
+  if (type !== "number") {
+    return value;
+  }
+  return coerceNumberLike(value);
+}
+
+function coerceFieldValue(type: FormFieldType | undefined, value: string | number | boolean): string | number | boolean {
+  if (type === "number") {
+    return coerceNumberLike(String(value));
+  }
+  return value;
+}
+
+function coerceNumberLike(value: string): string | number {
+  if (value === "" || value === "-" || value === "+" || value === "." || value === "-." || value === "+.") {
+    return value;
+  }
+  var number = Number(value);
+  return isFinite(number) ? number : value;
+}
+
+function enabledOptions(options: ChoiceOption[]): ChoiceOption[] {
+  var out: ChoiceOption[] = [];
+  for (var i = 0; i < options.length; i += 1) {
+    if (!options[i].disabled) {
+      out.push(options[i]);
+    }
+  }
+  return out;
+}
+
+function optionIndex(options: ChoiceOption[], value: string): number {
+  for (var i = 0; i < options.length; i += 1) {
+    if (options[i].value === value) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 function defaultConfirmActions() {

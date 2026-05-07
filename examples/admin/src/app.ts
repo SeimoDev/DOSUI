@@ -71,7 +71,15 @@ export default defineApp<AdminState>({
         y: 4,
         width: 44,
         value: state.query,
-        placeholder: "name, city, tier"
+        getValue: function () {
+          return state.query;
+        },
+        placeholder: "name, city, tier",
+        onChange: function (value) {
+          state.query = value;
+          state.page = 1;
+          state.selectedIndex = 0;
+        }
       });
       ctx.ui.table<Customer>({
         id: "customers",
@@ -204,7 +212,12 @@ export default defineApp<AdminState>({
       ctx.keys.bind("esc", function () {
         ctx.nav.back();
       });
-      ctx.screen.status("ESC back  Ctrl+S save");
+      var focus = ctx.focus.current();
+      ctx.screen.status(
+        "Tab focus: " +
+          (focus && focus.description ? focus.description : focus ? focus.id : "none") +
+          "  Type edit  Backspace delete  Space/Arrow select  ESC back  Ctrl+S save"
+      );
     })
   }
 });

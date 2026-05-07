@@ -18,6 +18,8 @@ describe("tui renderer", function () {
 
   it("normalizes terminal keys", function () {
     expect(ansiToDosKeyEvent(Buffer.from("\u001b[A"))?.name).toBe("up");
+    expect(ansiToDosKeyEvent(Buffer.from("\u007f"))?.name).toBe("backspace");
+    expect(ansiToDosKeyEvent(Buffer.from("\u001b[3~"))?.name).toBe("delete");
     expect(ansiToDosKeyEvent(Buffer.from("\u0003"))).toMatchObject({ name: "c", ctrl: true });
   });
 });

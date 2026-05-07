@@ -20,7 +20,7 @@ describe("web renderer", function () {
     var app = defineApp({
       config: {
         crt: { enabled: true, curvature: 0.3 },
-        mouse: { enabled: true, hideSystemCursor: true }
+        mouse: { enabled: true, hideSystemCursor: true, cursor: "cell" }
       },
       routes: {
         home: defineRoute(function (ctx) {
@@ -32,6 +32,7 @@ describe("web renderer", function () {
     expect(frame.config.crt.enabled).toBe(true);
     expect(frame.config.crt.curvature).toBe(0.3);
     expect(frame.config.mouse.hideSystemCursor).toBe(true);
+    expect(frame.config.mouse.cursor).toBe("cell");
   });
 
   it("detects mobile Termux-like browsers", function () {

@@ -90,4 +90,47 @@ describe("widgets", function () {
     await runtime.render();
     expect(runtime.shouldReload()).toBe(false);
   });
+
+  it("edits form values from focused keyboard input", async function () {
+    var values: Record<string, unknown> = { name: "A", tier: "A", active: false };
+    var app = defineApp({
+      routes: {
+        home: defineRoute(function (ctx) {
+          ctx.ui.form({
+            id: "customer",
+            fields: [
+              { id: "name", label: "Name" },
+              {
+                id: "tier",
+                label: "Tier",
+                type: "select",
+                options: [
+                  { value: "A", label: "A - Strategic" },
+                  { value: "B", label: "B - Standard" }
+                ]
+              },
+              { id: "active", label: "Active", type: "checkbox" }
+            ],
+            values: values
+          });
+        })
+      }
+    });
+    var runtime = createRuntime(app, { widgets: createDefaultWidgets, width: 60, height: 16 });
+    await runtime.render();
+    expect(await runtime.dispatchKey("tab")).toBe(true);
+    expect(await runtime.dispatchKey({ name: "Z", key: "Z" })).toBe(true);
+    expect(await runtime.dispatchKey({ name: "Y", key: "Y" })).toBe(true);
+    expect(values.name).toBe("AZY");
+
+    await runtime.render();
+    expect(await runtime.dispatchKey("tab")).toBe(true);
+    expect(await runtime.dispatchKey("space")).toBe(true);
+    expect(values.tier).toBe("B");
+
+    await runtime.render();
+    expect(await runtime.dispatchKey("tab")).toBe(true);
+    expect(await runtime.dispatchKey("space")).toBe(true);
+    expect(values.active).toBe(true);
+  });
 });

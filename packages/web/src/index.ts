@@ -26,9 +26,11 @@ export class WebRenderer {
   private shell: HTMLDivElement;
   private pre: HTMLPreElement;
   private overlay: HTMLDivElement;
+  private mouseCursor: HTMLDivElement;
   private options: WebRendererOptions;
   private disposed = false;
   private lastFrame?: RenderFrame;
+  private mouseCell?: { x: number; y: number };
   private renderPending = false;
   private crtTimer?: ReturnType<typeof setInterval>;
   private onKeyDownRef: (event: KeyboardEvent) => void;
@@ -44,6 +46,7 @@ export class WebRenderer {
     this.shell = document.createElement("div");
     this.pre = document.createElement("pre");
     this.overlay = document.createElement("div");
+    this.mouseCursor = document.createElement("div");
     this.runtime = createRuntime(app, Object.assign({}, this.options, { widgets: createDefaultWidgets }));
     this.onKeyDownRef = this.onKeyDown.bind(this);
     this.onResizeRef = this.resizeToRoot.bind(this);
@@ -54,9 +57,11 @@ export class WebRenderer {
     applyShellStyle(this.shell);
     applyPreStyle(this.pre);
     applyOverlayStyle(this.overlay);
+    applyMouseCursorStyle(this.mouseCursor);
     this.root.innerHTML = "";
     this.shell.appendChild(this.pre);
     this.shell.appendChild(this.overlay);
+    this.shell.appendChild(this.mouseCursor);
     this.root.appendChild(this.shell);
   }
 
@@ -101,6 +106,7 @@ export class WebRenderer {
         renderer.pre.style.color = frame.theme.foreground;
         renderer.applyMouseConfig(frame.config.mouse);
         renderer.applyCrtConfig(frame.config.crt);
+        renderer.updateMouseCursor();
       }
       return frame;
     });
@@ -142,6 +148,8 @@ export class WebRenderer {
     if (!point) {
       return;
     }
+    this.mouseCell = point;
+    this.updateMouseCursor();
     this.runtime.dispatchMouse("move", point.x, point.y, event.button, event).then(function (handled) {
       if (handled || renderer.runtime.shouldReload()) {
         renderer.scheduleRender();
@@ -155,6 +163,8 @@ export class WebRenderer {
     if (!point) {
       return;
     }
+    this.mouseCell = point;
+    this.updateMouseCursor();
     event.preventDefault();
     this.runtime.dispatchMouse("click", point.x, point.y, event.button, event).then(function (handled) {
       if (handled || renderer.runtime.shouldReload()) {
@@ -165,6 +175,8 @@ export class WebRenderer {
 
   private onMouseLeave(event: MouseEvent): void {
     var renderer = this;
+    this.mouseCell = undefined;
+    this.updateMouseCursor();
     this.runtime.dispatchMouse("leave", 0, 0, event.button, event).then(function (changed) {
       if (changed) {
         renderer.scheduleRender();
@@ -204,10 +216,48 @@ export class WebRenderer {
   }
 
   private applyMouseConfig(config: MouseConfig): void {
-    var cursor = config.enabled && config.hideSystemCursor ? "none" : "default";
+    var mode = mouseCursorMode(config);
+    var cursor = config.enabled && (mode === "cell" || mode === "hidden") ? "none" : "default";
     this.root.style.cursor = cursor;
     this.shell.style.cursor = cursor;
     this.pre.style.cursor = cursor;
+    if (!config.enabled || mode !== "cell") {
+      this.mouseCursor.style.display = "none";
+    }
+  }
+
+  private updateMouseCursor(): void {
+    var frame = this.lastFrame;
+    if (!frame || !frame.config.mouse.enabled || mouseCursorMode(frame.config.mouse) !== "cell" || !this.mouseCell) {
+      this.mouseCursor.style.display = "none";
+      return;
+    }
+    if (this.mouseCell.x < 0 || this.mouseCell.y < 0 || this.mouseCell.x >= frame.buffer.width || this.mouseCell.y >= frame.buffer.height) {
+      this.mouseCursor.style.display = "none";
+      return;
+    }
+    var preRect = this.pre.getBoundingClientRect();
+    var shellRect = this.shell.getBoundingClientRect();
+    if (!preRect.width || !preRect.height) {
+      this.mouseCursor.style.display = "none";
+      return;
+    }
+    var cellWidth = preRect.width / Math.max(1, frame.buffer.width);
+    var cellHeight = preRect.height / Math.max(1, frame.buffer.height);
+    var color = escapeCss(frame.theme.primary || frame.theme.selectionBackground || "#00ff66");
+    this.mouseCursor.style.display = "block";
+    this.mouseCursor.style.left = preRect.left - shellRect.left + this.mouseCell.x * cellWidth + "px";
+    this.mouseCursor.style.top = preRect.top - shellRect.top + this.mouseCell.y * cellHeight + "px";
+    this.mouseCursor.style.width = Math.max(1, cellWidth) + "px";
+    this.mouseCursor.style.height = Math.max(1, cellHeight) + "px";
+    this.mouseCursor.style.backgroundColor = color;
+    this.mouseCursor.style.borderColor = color;
+    this.mouseCursor.style.boxShadow =
+      "0 0 " +
+      Math.max(8, Math.round(cellHeight * 0.85)) +
+      "px " +
+      color +
+      ", inset 0 0 4px rgba(255,255,255,0.85)";
   }
 
   private applyCrtConfig(config: CrtEffectConfig): void {
@@ -220,6 +270,7 @@ export class WebRenderer {
       this.shell.style.filter = "none";
       this.pre.style.textShadow = "none";
       this.pre.style.transform = "none";
+      this.mouseCursor.style.transform = "none";
       return;
     }
     var curvature = clamp(config.curvature, 0, 1);
@@ -254,6 +305,7 @@ export class WebRenderer {
       var y = (Math.random() - 0.5) * jitter;
       var brightness = 1 + (Math.random() - 0.5) * flicker;
       renderer.pre.style.transform = "translate(" + x.toFixed(2) + "px," + y.toFixed(2) + "px)";
+      renderer.mouseCursor.style.transform = "translate(" + x.toFixed(2) + "px," + y.toFixed(2) + "px)";
       renderer.shell.style.filter = "brightness(" + brightness.toFixed(3) + ")";
       renderer.overlay.style.opacity = String(0.55 + Math.random() * noise);
     }, Math.max(24, config.refreshRateMs));
@@ -425,6 +477,31 @@ function applyOverlayStyle(overlay: HTMLDivElement): void {
   overlay.style.bottom = "0";
   overlay.style.zIndex = "2";
   overlay.style.pointerEvents = "none";
+}
+
+function applyMouseCursorStyle(cursor: HTMLDivElement): void {
+  cursor.setAttribute("data-dosui-cursor", "cell");
+  cursor.setAttribute("aria-hidden", "true");
+  cursor.style.display = "none";
+  cursor.style.position = "absolute";
+  cursor.style.left = "0";
+  cursor.style.top = "0";
+  cursor.style.zIndex = "3";
+  cursor.style.pointerEvents = "none";
+  cursor.style.boxSizing = "border-box";
+  cursor.style.borderStyle = "solid";
+  cursor.style.borderWidth = "1px";
+  cursor.style.opacity = "0.78";
+}
+
+function mouseCursorMode(config: MouseConfig): "cell" | "hidden" | "system" {
+  if (config.cursor) {
+    return config.cursor;
+  }
+  if (config.enabled && config.hideSystemCursor) {
+    return "cell";
+  }
+  return "system";
 }
 
 function isNavigationKey(sequence: string): boolean {

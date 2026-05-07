@@ -8,11 +8,11 @@ The legacy Web build imports `core-js/stable`, bundles as an IIFE, and targets E
 
 CRT simulation is a Web-only visual layer. When `crt.enabled` is true, DOSUI wraps the character screen in a viewport that applies rounded edge curvature, inset vignette, scanlines, text glow, random brightness flicker, and sub-pixel jitter. These effects are intentionally cosmetic and do not change the virtual character buffer.
 
-Mouse capture is also Web-only. When `mouse.enabled` is true, pointer movement is mapped to character-cell coordinates; when `mouse.hideSystemCursor` is true, the browser cursor is hidden over the DOSUI viewport. Legacy builds keep the same API, but older browsers may show reduced visual CRT fidelity.
+Mouse capture is also Web-only. When `mouse.enabled` is true, pointer movement is mapped to character-cell coordinates. With the default hooked cursor mode, the browser cursor is hidden over the DOSUI viewport and DOSUI draws a single glowing character-cell cursor at the mapped position. Set `mouse.cursor` to `"hidden"` for a fully hidden pointer or `"system"` to keep the browser pointer. Legacy builds keep the same API, but older browsers may show reduced visual CRT fidelity.
 
 ## TUI
 
-The TUI renderer uses ANSI escape sequences and full-line diffing. It normalizes arrow keys, Enter, Escape, Tab, plain characters, and Ctrl-letter combinations.
+The TUI renderer uses ANSI escape sequences and full-line diffing. It normalizes arrow keys, Enter, Escape, Tab, Backspace, Delete, plain characters, and Ctrl-letter combinations.
 
 Focus management is shared by Web and TUI. `Tab` and `Shift+Tab` are handled by the runtime after route/widget render registration, so applications should not need to bind those keys only to move between focus areas.
 
