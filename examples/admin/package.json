@@ -1,0 +1,20 @@
+{
+  "name": "dosui-example-admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --dir ../.. --filter @dosui/cli dosui dev --cwd ../../examples/admin --target web --entry src/app.ts",
+    "dev:tui": "pnpm --dir ../.. --filter @dosui/cli dosui dev --cwd ../../examples/admin --target tui --entry src/app.ts",
+    "build:web": "pnpm --dir ../.. --filter @dosui/cli dosui build --cwd ../../examples/admin --target web --entry src/app.ts",
+    "build:legacy": "pnpm --dir ../.. --filter @dosui/cli dosui build --cwd ../../examples/admin --target legacy-web --entry src/app.ts",
+    "build:tui": "pnpm --dir ../.. --filter @dosui/cli dosui build --cwd ../../examples/admin --target tui --entry src/app.ts"
+  },
+  "dependencies": {
+    "@dosui/cli": "workspace:*",
+    "@dosui/core": "workspace:*",
+    "@dosui/web": "workspace:*",
+    "@dosui/tui": "workspace:*",
+    "@dosui/widgets": "workspace:*"
+  }
+}

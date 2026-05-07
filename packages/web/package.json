@@ -1,0 +1,31 @@
+{
+  "name": "@dosui/web",
+  "version": "0.1.0",
+  "description": "IE11-compatible DOM renderer and browser adapter for DOSUI.",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./legacy": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/legacy/legacy.global.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --sourcemap",
+    "build:legacy": "tsup src/legacy.ts --format iife --globalName DOSUIWeb --target es5 --platform browser --outDir dist/legacy --no-dts"
+  },
+  "dependencies": {
+    "@dosui/core": "workspace:*",
+    "@dosui/widgets": "workspace:*",
+    "core-js": "^3.49.0"
+  },
+  "sideEffects": false
+}

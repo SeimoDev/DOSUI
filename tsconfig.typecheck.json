@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node", "vitest/globals"],
+    "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
+    "paths": {
+      "@dosui/core": ["packages/core/src/index.ts"],
+      "@dosui/widgets": ["packages/widgets/src/index.ts"],
+      "@dosui/web": ["packages/web/src/index.ts"],
+      "@dosui/tui": ["packages/tui/src/index.ts"],
+      "@dosui/cli": ["packages/cli/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/tests/**/*.ts",
+    "examples/*/src/**/*.ts",
+    "examples/*/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.ts"
+  ]
+}

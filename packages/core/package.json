@@ -1,0 +1,23 @@
+{
+  "name": "@dosui/core",
+  "version": "0.1.0",
+  "description": "Core runtime, screen buffer, routing, theme, and input APIs for DOSUI.",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --sourcemap",
+    "test": "vitest run"
+  },
+  "sideEffects": false
+}
+

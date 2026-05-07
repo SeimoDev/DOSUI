@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.vitest/
+.dosui/
+.turbo/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+.DS_Store

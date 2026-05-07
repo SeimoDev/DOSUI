@@ -1,0 +1,535 @@
+import {
+  clipText,
+  padText,
+  repeat,
+  visualWidth,
+  type ChoiceOption,
+  type DialogOptions,
+  type DosContext,
+  type DosTheme,
+  type DosUiApi,
+  type FormHandle,
+  type FormOptions,
+  type InputOptions,
+  type MenuOptions,
+  type PaginationOptions,
+  type Rect,
+  type SearchOptions,
+  type TableColumn,
+  type TableHandle,
+  type TableOptions,
+  type TabsOptions,
+  type WindowOptions
+} from "@dosui/core";
+
+type Row = Record<string, unknown>;
+
+export function createDefaultWidgets(ctx: DosContext): DosUiApi {
+  return {
+    menu: function (options) {
+      renderMenu(ctx, options);
+    },
+    form: function (options) {
+      return renderForm(ctx, options);
+    },
+    table: function <T extends Row>(options: TableOptions<T>) {
+      return renderTable(ctx, options);
+    },
+    dialog: function (options) {
+      renderDialog(ctx, options);
+    },
+    confirm: function (options) {
+      renderDialog(ctx, Object.assign({ actions: defaultConfirmActions() }, options));
+    },
+    tabs: function (options) {
+      renderTabs(ctx, options);
+    },
+    window: function (options, render) {
+      renderWindow(ctx, options, render);
+    },
+    search: function (options) {
+      return renderSearch(ctx, options);
+    },
+    pagination: function (options) {
+      return renderPagination(ctx, options);
+    },
+    input: function (options) {
+      return renderInput(ctx, options);
+    },
+    select: function (options) {
+      return renderSelect(ctx, options);
+    },
+    checkbox: function (options) {
+      return renderCheckbox(ctx, options);
+    },
+    loading: function (message, rect) {
+      renderLoading(ctx, message || "Loading...", rect);
+    },
+    error: function (message, rect) {
+      renderError(ctx, message, rect);
+    }
+  };
+}
+
+export function renderMenu(ctx: DosContext, options: MenuOptions): void {
+  var theme = ctx.theme.current();
+  var x = options.x === undefined ? 0 : options.x;
+  var y = options.y === undefined ? 1 : options.y;
+  var width = options.width || ctx.screen.buffer.width - x;
+  var items = options.items || [];
+  if (options.title) {
+    ctx.screen.print(options.title, { x: x, y: y, width: width, fg: theme.primary, bold: true });
+    y += 1;
+  }
+  if (options.vertical) {
+    var boxHeight = items.length + 2;
+    ctx.screen.box({ x: x, y: y, width: width, height: boxHeight, title: options.id || "Menu" });
+    for (var i = 0; i < items.length; i += 1) {
+      var item = items[i];
+      var active = options.selectedId ? options.selectedId === item.id : i === 0;
+      var label = (item.hotkey ? item.hotkey + " " : "") + item.label;
+      ctx.screen.print(padText(label, width - 4), {
+        x: x + 2,
+        y: y + 1 + i,
+        width: width - 4,
+        fg: item.disabled ? theme.muted : active ? theme.selectionForeground : theme.foreground,
+        bg: active ? theme.selectionBackground : theme.background,
+        bold: active
+      });
+      bindMenuItem(ctx, item);
+    }
+    return;
+  }
+  var cursor = x;
+  for (var j = 0; j < items.length; j += 1) {
+    var menuItem = items[j];
+    var selected = options.selectedId ? options.selectedId === menuItem.id : j === 0;
+    var text = " " + menuItem.label + (menuItem.hotkey ? " " + menuItem.hotkey : "") + " ";
+    ctx.screen.print(text, {
+      x: cursor,
+      y: y,
+      width: Math.min(width - (cursor - x), visualWidth(text)),
+      fg: menuItem.disabled ? theme.muted : selected ? theme.selectionForeground : theme.foreground,
+      bg: selected ? theme.selectionBackground : theme.tableHeader,
+      bold: selected
+    });
+    cursor += visualWidth(text) + 1;
+    bindMenuItem(ctx, menuItem);
+  }
+}
+
+export function renderForm(ctx: DosContext, options: FormOptions): FormHandle {
+  var theme = ctx.theme.current();
+  var x = options.x === undefined ? 1 : options.x;
+  var y = options.y === undefined ? 3 : options.y;
+  var width = options.width || ctx.screen.buffer.width - x - 1;
+  var fields = options.fields || [];
+  var values: Record<string, string | number | boolean> = {};
+  var errors: Record<string, string> = {};
+  var height = Math.max(5, fields.length * 2 + 4);
+  ctx.screen.box({ x: x, y: y, width: width, height: height, title: options.title || options.id });
+  for (var i = 0; i < fields.length; i += 1) {
+    var field = fields[i];
+    var rawValue =
+      options.values && options.values[field.id] !== undefined
+        ? options.values[field.id]
+        : field.value !== undefined
+          ? field.value
+          : field.type === "checkbox"
+            ? false
+            : "";
+    var value = normalizeFormValue(rawValue);
+    values[field.id] = value;
+    var explicitError = (options.errors && options.errors[field.id]) || field.error;
+    if (explicitError) {
+      errors[field.id] = explicitError;
+    } else if (field.required && (value === "" || value === false || value === undefined || value === null)) {
+      errors[field.id] = "Required";
+    }
+    var rowY = y + 2 + i * 2;
+    var inputX = x + Math.min(18, Math.max(8, Math.floor(width / 3)));
+    var inputWidth = Math.max(8, width - (inputX - x) - 3);
+    ctx.screen.print(field.label, { x: x + 2, y: rowY, width: inputX - x - 3, fg: field.disabled ? theme.muted : theme.foreground });
+    if (field.type === "select" || field.type === "radio") {
+      renderSelect(ctx, {
+        id: field.id,
+        x: inputX,
+        y: rowY,
+        width: inputWidth,
+        value: value,
+        placeholder: field.placeholder,
+        disabled: field.disabled,
+        error: errors[field.id],
+        options: field.options || []
+      });
+    } else if (field.type === "checkbox") {
+      renderCheckbox(ctx, {
+        id: field.id,
+        x: inputX,
+        y: rowY,
+        width: inputWidth,
+        value: value,
+        disabled: field.disabled,
+        error: errors[field.id]
+      });
+    } else {
+      renderInput(ctx, {
+        id: field.id,
+        x: inputX,
+        y: rowY,
+        width: field.width || inputWidth,
+        value: field.type === "password" && value ? repeat("*", String(value).length) : value,
+        placeholder: field.placeholder,
+        disabled: field.disabled,
+        error: errors[field.id]
+      });
+    }
+    if (errors[field.id]) {
+      ctx.screen.print(errors[field.id], { x: inputX, y: rowY + 1, width: inputWidth, fg: theme.danger });
+    }
+  }
+  var footer = "[" + (options.submitLabel || "Submit") + "]  [" + (options.cancelLabel || "Cancel") + "]";
+  ctx.screen.print(footer, { x: x + 2, y: y + height - 2, width: width - 4, fg: theme.accent, bold: true });
+  return {
+    id: options.id,
+    values: values,
+    errors: errors,
+    valid: Object.keys(errors).length === 0
+  };
+}
+
+export function renderTable<T extends Row>(ctx: DosContext, options: TableOptions<T>): TableHandle<T> {
+  var theme = ctx.theme.current();
+  var x = options.x === undefined ? 1 : options.x;
+  var y = options.y === undefined ? 3 : options.y;
+  var width = options.width || ctx.screen.buffer.width - x - 1;
+  var height = options.height || Math.min(12, ctx.screen.buffer.height - y - 2);
+  var pageSize = Math.max(1, options.pageSize || Math.max(1, height - 4));
+  var page = Math.max(1, options.page || 1);
+  var sortedRows = sortRows(options.rows || [], options.sortBy, options.sortDirection);
+  var totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
+  page = Math.min(page, totalPages);
+  var visible = sortedRows.slice((page - 1) * pageSize, page * pageSize);
+  var columns = fitColumns(options.columns, width - 4);
+  ctx.screen.box({ x: x, y: y, width: width, height: height, title: options.title || options.id });
+  var headerY = y + 1;
+  var cursor = x + 2;
+  for (var c = 0; c < columns.length; c += 1) {
+    ctx.screen.print(padText(columns[c].title, columns[c].width || 8), {
+      x: cursor,
+      y: headerY,
+      width: columns[c].width || 8,
+      fg: theme.primary,
+      bg: theme.tableHeader,
+      bold: true
+    });
+    cursor += (columns[c].width || 8) + 1;
+  }
+  if (visible.length === 0) {
+    ctx.screen.print(options.emptyText || "No records", { x: x + 2, y: y + 3, width: width - 4, fg: theme.muted, align: "center" });
+  } else {
+    for (var r = 0; r < visible.length && r < height - 4; r += 1) {
+      var row = visible[r];
+      var rowY = y + 2 + r;
+      var selected = options.selectedIndex === (page - 1) * pageSize + r;
+      cursor = x + 2;
+      for (var k = 0; k < columns.length; k += 1) {
+        var col = columns[k];
+        var raw = row[col.key as keyof T];
+        var text = col.formatter ? col.formatter(raw, row, r) : raw === undefined || raw === null ? "" : String(raw);
+        ctx.screen.print(padText(text, col.width || 8, col.align || "left"), {
+          x: cursor,
+          y: rowY,
+          width: col.width || 8,
+          fg: selected ? theme.selectionForeground : theme.foreground,
+          bg: selected ? theme.selectionBackground : theme.background
+        });
+        cursor += (col.width || 8) + 1;
+      }
+    }
+  }
+  renderPagination(ctx, {
+    id: options.id + "-pager",
+    x: x + 2,
+    y: y + height - 2,
+    width: width - 4,
+    page: page,
+    pageSize: pageSize,
+    total: sortedRows.length
+  });
+  return {
+    id: options.id,
+    rows: visible,
+    page: page,
+    pageSize: pageSize,
+    totalPages: totalPages
+  };
+}
+
+export function renderDialog(ctx: DosContext, options: DialogOptions): void {
+  var theme = ctx.theme.current();
+  var lines = Array.isArray(options.message) ? options.message : String(options.message).split(/\r?\n/g);
+  var width = options.width || Math.min(ctx.screen.buffer.width - 4, Math.max(32, maxLine(lines) + 6));
+  var height = options.height || Math.max(7, lines.length + 5);
+  var x = options.x === undefined ? Math.max(0, Math.floor((ctx.screen.buffer.width - width) / 2)) : options.x;
+  var y = options.y === undefined ? Math.max(1, Math.floor((ctx.screen.buffer.height - height) / 2)) : options.y;
+  var variant = options.variant || "info";
+  var color = variant === "danger" ? theme.danger : variant === "warning" ? theme.warning : variant === "success" ? theme.success : theme.accent;
+  ctx.screen.fill({ x: x, y: y, width: width, height: height }, { fg: theme.foreground, bg: theme.background });
+  ctx.screen.box({ x: x, y: y, width: width, height: height, title: options.title || "Dialog", style: { fg: color, bold: true } });
+  for (var i = 0; i < lines.length && i < height - 4; i += 1) {
+    ctx.screen.print(lines[i], { x: x + 2, y: y + 2 + i, width: width - 4 });
+  }
+  var actions = options.actions || [{ id: "ok", label: "OK", primary: true, hotkey: "enter" }];
+  var footer = actions
+    .map(function (action) {
+      return action.primary ? "<" + action.label + ">" : "[" + action.label + "]";
+    })
+    .join(" ");
+  ctx.screen.print(footer, { x: x + 2, y: y + height - 2, width: width - 4, fg: color, bold: true, align: "center" });
+  for (var j = 0; j < actions.length; j += 1) {
+    if (actions[j].hotkey && actions[j].action) {
+      ctx.keys.bind(actions[j].hotkey as string, actions[j].action as () => void | Promise<void>, actions[j].label);
+    }
+  }
+}
+
+export function renderTabs(ctx: DosContext, options: TabsOptions): void {
+  var theme = ctx.theme.current();
+  var x = options.x === undefined ? 1 : options.x;
+  var y = options.y === undefined ? 1 : options.y;
+  var cursor = x;
+  for (var i = 0; i < options.tabs.length; i += 1) {
+    var tab = options.tabs[i];
+    var active = tab.id === options.activeId;
+    var label = " " + tab.label + " ";
+    ctx.screen.print(label, {
+      x: cursor,
+      y: y,
+      width: visualWidth(label),
+      fg: active ? theme.selectionForeground : theme.foreground,
+      bg: active ? theme.selectionBackground : theme.tableHeader,
+      bold: active
+    });
+    if (tab.route) {
+      (function (route) {
+        ctx.keys.bind("alt+" + String(i + 1), function () {
+          ctx.nav.goto(route);
+        });
+      })(tab.route);
+    }
+    cursor += visualWidth(label) + 1;
+  }
+}
+
+export function renderWindow(ctx: DosContext, options: WindowOptions, render?: () => void): void {
+  var theme = ctx.theme.current();
+  if (options.shadow) {
+    ctx.screen.fill({ x: options.x + 1, y: options.y + 1, width: options.width, height: options.height }, { fg: theme.muted, bg: theme.tableHeader });
+  }
+  ctx.screen.box({
+    x: options.x,
+    y: options.y,
+    width: options.width,
+    height: options.height,
+    title: options.title || options.id,
+    style: { fg: options.active === false ? theme.muted : theme.border }
+  });
+  if (render) {
+    render();
+  }
+}
+
+export function renderSearch(ctx: DosContext, options: SearchOptions): string {
+  var x = options.x === undefined ? 1 : options.x;
+  var y = options.y === undefined ? 2 : options.y;
+  var label = options.label || "Search";
+  ctx.screen.print(label + ":", { x: x, y: y, width: Math.min(label.length + 1, options.width || 10), fg: "primary" });
+  return renderInput(ctx, {
+    id: options.id,
+    x: x + label.length + 2,
+    y: y,
+    width: Math.max(8, (options.width || 30) - label.length - 2),
+    value: options.value || "",
+    placeholder: options.placeholder || "type keyword"
+  });
+}
+
+export function renderPagination(ctx: DosContext, options: PaginationOptions): { page: number; totalPages: number } {
+  var totalPages = Math.max(1, Math.ceil(options.total / Math.max(1, options.pageSize)));
+  var page = Math.max(1, Math.min(options.page, totalPages));
+  var text = "Page " + page + "/" + totalPages + "  Total " + options.total + "  Size " + options.pageSize;
+  ctx.screen.print(text, {
+    x: options.x === undefined ? 1 : options.x,
+    y: options.y === undefined ? ctx.screen.buffer.height - 2 : options.y,
+    width: options.width || ctx.screen.buffer.width - 2,
+    fg: "muted"
+  });
+  return { page: page, totalPages: totalPages };
+}
+
+export function renderInput(ctx: DosContext, options: InputOptions): string {
+  var theme = ctx.theme.current();
+  var raw = options.value === undefined || options.value === null || options.value === "" ? options.placeholder || "" : String(options.value);
+  var value = options.value === undefined || options.value === null ? "" : String(options.value);
+  var fg = options.disabled ? theme.muted : value ? theme.foreground : theme.muted;
+  if (options.label) {
+    ctx.screen.print(options.label, { x: options.x, y: options.y, width: Math.min(options.label.length, options.width), fg: theme.foreground });
+  }
+  ctx.screen.print("[" + padText(raw, Math.max(1, options.width - 2)) + "]", {
+    x: options.x,
+    y: options.y,
+    width: options.width,
+    fg: fg,
+    bg: options.disabled ? theme.background : theme.input
+  });
+  if (options.error) {
+    ctx.screen.print(options.error, { x: options.x, y: options.y + 1, width: options.width, fg: theme.danger });
+  }
+  return value;
+}
+
+export function renderSelect(ctx: DosContext, options: InputOptions & { options: ChoiceOption[] }): string {
+  var value = options.value === undefined || options.value === null ? "" : String(options.value);
+  var selected = findOption(options.options, value);
+  return renderInput(
+    ctx,
+    Object.assign({}, options, {
+      value: selected ? selected.label : value,
+      placeholder: options.placeholder || "select"
+    })
+  );
+}
+
+export function renderCheckbox(ctx: DosContext, options: InputOptions): boolean {
+  var theme = ctx.theme.current();
+  var checked = options.value === true || options.value === "true" || options.value === 1;
+  var text = "[" + (checked ? "x" : " ") + "]" + (options.label ? " " + options.label : "");
+  ctx.screen.print(text, {
+    x: options.x,
+    y: options.y,
+    width: options.width,
+    fg: options.disabled ? theme.muted : theme.foreground,
+    bg: theme.background
+  });
+  if (options.error) {
+    ctx.screen.print(options.error, { x: options.x, y: options.y + 1, width: options.width, fg: theme.danger });
+  }
+  return checked;
+}
+
+export function renderLoading(ctx: DosContext, message: string, rect?: Partial<Rect>): void {
+  var area = centerRect(ctx, rect, Math.max(24, message.length + 6), 5);
+  ctx.screen.box({ x: area.x, y: area.y, width: area.width, height: area.height, title: "Loading" });
+  ctx.screen.print(message, { x: area.x + 2, y: area.y + 2, width: area.width - 4, fg: "accent", align: "center" });
+}
+
+export function renderError(ctx: DosContext, message: string | Error, rect?: Partial<Rect>): void {
+  var text = message instanceof Error ? message.message : String(message);
+  var area = centerRect(ctx, rect, Math.max(30, Math.min(ctx.screen.buffer.width - 2, text.length + 6)), 6);
+  ctx.screen.box({ x: area.x, y: area.y, width: area.width, height: area.height, title: "Error", style: { fg: "danger", bold: true } });
+  ctx.screen.print(text, { x: area.x + 2, y: area.y + 2, width: area.width - 4, fg: "danger" });
+}
+
+function bindMenuItem(ctx: DosContext, item: MenuOptions["items"][number]): void {
+  if (!item.hotkey || item.disabled) {
+    return;
+  }
+  ctx.keys.bind(item.hotkey, function () {
+    if (item.route) {
+      ctx.nav.goto(item.route);
+    }
+    if (item.action) {
+      return item.action();
+    }
+    return undefined;
+  }, item.label);
+}
+
+function defaultConfirmActions() {
+  return [
+    { id: "yes", label: "Yes", hotkey: "enter", primary: true },
+    { id: "no", label: "No", hotkey: "esc" }
+  ];
+}
+
+function fitColumns<T extends Row>(columns: Array<TableColumn<T>>, width: number): Array<TableColumn<T>> {
+  var explicit = 0;
+  var flexible = 0;
+  for (var i = 0; i < columns.length; i += 1) {
+    if (columns[i].width) {
+      explicit += columns[i].width || 0;
+    } else {
+      flexible += 1;
+    }
+  }
+  var gaps = Math.max(0, columns.length - 1);
+  var remaining = Math.max(4, width - explicit - gaps);
+  var flexWidth = flexible > 0 ? Math.max(4, Math.floor(remaining / flexible)) : 0;
+  return columns.map(function (column) {
+    return Object.assign({}, column, { width: column.width || flexWidth });
+  });
+}
+
+function sortRows<T extends Row>(rows: T[], sortBy?: keyof T | string, direction: "asc" | "desc" = "asc"): T[] {
+  var sorted = rows.slice();
+  if (!sortBy) {
+    return sorted;
+  }
+  sorted.sort(function (a, b) {
+    var av = a[sortBy as keyof T];
+    var bv = b[sortBy as keyof T];
+    if (av === bv) {
+      return 0;
+    }
+    if (av === undefined || av === null) {
+      return direction === "asc" ? -1 : 1;
+    }
+    if (bv === undefined || bv === null) {
+      return direction === "asc" ? 1 : -1;
+    }
+    var result = String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: "base" });
+    return direction === "asc" ? result : -result;
+  });
+  return sorted;
+}
+
+function findOption(options: ChoiceOption[], value: string): ChoiceOption | undefined {
+  for (var i = 0; i < options.length; i += 1) {
+    if (options[i].value === value) {
+      return options[i];
+    }
+  }
+  return undefined;
+}
+
+function normalizeFormValue(value: unknown): string | number | boolean {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return value;
+  }
+  if (value === undefined || value === null) {
+    return "";
+  }
+  return String(value);
+}
+
+function maxLine(lines: string[]): number {
+  var max = 0;
+  for (var i = 0; i < lines.length; i += 1) {
+    max = Math.max(max, visualWidth(lines[i]));
+  }
+  return max;
+}
+
+function centerRect(ctx: DosContext, rect: Partial<Rect> | undefined, width: number, height: number): Rect {
+  var finalWidth = rect && rect.width ? rect.width : Math.min(ctx.screen.buffer.width - 2, width);
+  var finalHeight = rect && rect.height ? rect.height : Math.min(ctx.screen.buffer.height - 2, height);
+  return {
+    x: rect && rect.x !== undefined ? rect.x : Math.max(0, Math.floor((ctx.screen.buffer.width - finalWidth) / 2)),
+    y: rect && rect.y !== undefined ? rect.y : Math.max(0, Math.floor((ctx.screen.buffer.height - finalHeight) / 2)),
+    width: finalWidth,
+    height: finalHeight
+  };
+}
+
+export type { DosUiApi };

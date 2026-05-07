@@ -1,0 +1,49 @@
+# DOSUI
+
+DOSUI is a TypeScript framework for building black-background DOS-style applications without writing DOM, CSS, or terminal ANSI code. Application authors write command-style business logic, and DOSUI renders the same virtual character screen to Web, Node TUI, and mobile/Termux-style browsers.
+
+## Packages
+
+- `@dosui/core`: app definition, runtime, routing, themes, key bindings, virtual screen buffer.
+- `@dosui/widgets`: forms, menus, tables, dialogs, tabs, windows, search, pagination, loading and error states.
+- `@dosui/web`: IE11-oriented DOM renderer using `<pre>` and inline spans.
+- `@dosui/tui`: Node terminal renderer using ANSI diff output.
+- `@dosui/cli`: `dosui init`, `dosui dev`, and `dosui build`.
+
+## Quick Start
+
+```bash
+pnpm install
+pnpm build
+pnpm --filter dosui-example-admin dev
+```
+
+Open `http://localhost:5173` for the browser demo, or run:
+
+```bash
+pnpm --filter dosui-example-admin dev:tui
+```
+
+## Application Shape
+
+```ts
+import { defineApp, defineRoute } from "@dosui/core";
+
+export default defineApp({
+  routes: {
+    home: defineRoute(function (ctx) {
+      ctx.screen.title("DOSUI");
+      ctx.screen.print("Hello", { x: 2, y: 3, fg: "primary" });
+      ctx.ui.table({
+        id: "rows",
+        columns: [{ key: "name", title: "Name" }],
+        rows: [{ name: "Alpha" }]
+      });
+      ctx.screen.status("Ctrl+S save");
+    })
+  }
+});
+```
+
+See `docs/` for API and compatibility notes.
+
