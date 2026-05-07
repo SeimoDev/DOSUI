@@ -26,6 +26,14 @@ Open `http://localhost:5173` for the browser demo, or run:
 pnpm --filter dosui-example-admin dev:tui
 ```
 
+The Web dev server accepts `--host` and `--port`, for example `pnpm --filter dosui-example-admin dev -- --host 0.0.0.0 --port 5174`.
+
+When you build a Web site, DOSUI also emits `/tui.sh`. After deployment, Linux users can run:
+
+```bash
+curl -fsSL https://your-site.example/tui.sh | bash
+```
+
 ## Application Shape
 
 ```ts

@@ -10,6 +10,8 @@ CRT simulation is a Web-only visual layer. When `crt.enabled` is true, DOSUI wra
 
 Mouse capture is also Web-only. When `mouse.enabled` is true, pointer movement is mapped to character-cell coordinates. With the default hooked cursor mode, the browser cursor is hidden over the DOSUI viewport and DOSUI draws a single glowing character-cell cursor at the mapped position. Set `mouse.cursor` to `"hidden"` for a fully hidden pointer or `"system"` to keep the browser pointer. Legacy builds keep the same API, but older browsers may show reduced visual CRT fidelity.
 
+Web and legacy Web builds include `/tui.sh`, a self-contained Linux bash launcher that embeds the same app's Node TUI bundle. It requires Node.js 20 or newer on the client machine and reconnects stdin to `/dev/tty` so `curl -fsSL https://site.example/tui.sh | bash` can still hand keyboard input to the terminal UI.
+
 ## TUI
 
 The TUI renderer uses ANSI escape sequences and full-line diffing. It normalizes arrow keys, Enter, Escape, Tab, Backspace, Delete, plain characters, and Ctrl-letter combinations.

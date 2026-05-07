@@ -20,6 +20,14 @@ pnpm --filter dosui-example-admin dev:tui
 
 The Web dev server prints the actual URL it uses. If the requested port is busy, DOSUI automatically tries the next port, for example `5173` then `5174`.
 
+Bind the dev server to a custom host or port:
+
+```bash
+pnpm --filter dosui-example-admin dev -- --host 0.0.0.0 --port 5174
+```
+
+When using `npm run`, the `--` separator is the cleanest way to forward options. DOSUI also tolerates npm's config-style forwarding, such as `npm run dev --host 0.0.0.0`.
+
 Build targets:
 
 ```bash
@@ -27,6 +35,14 @@ dosui build --target web --entry src/app.ts
 dosui build --target legacy-web --entry src/app.ts
 dosui build --target tui --entry src/app.ts
 ```
+
+Web and legacy Web builds also generate `tui.sh` in the site output directory. After deployment, Linux users can open the same app in a terminal:
+
+```bash
+curl -fsSL https://your-site.example/tui.sh | bash
+```
+
+The launcher is self-contained, embeds the TUI bundle, and requires Node.js 20 or newer on the client machine.
 
 Enable CRT and mouse capture in `dosui.config.ts`:
 

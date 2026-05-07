@@ -63,6 +63,18 @@ test("CRT renders corner glass warp without duplicate screens", async ({ page })
   expect(box.height).toBeGreaterThan(0);
 });
 
+test("serves a self-contained Linux TUI launcher", async ({ request }) => {
+  const response = await request.get("/tui.sh");
+  expect(response.ok()).toBe(true);
+  expect(response.headers()["content-type"]).toContain("text/plain");
+  const body = await response.text();
+  expect(body).toContain("#!/usr/bin/env bash");
+  expect(body).toContain("DOSUI TUI requires Node.js 20 or newer.");
+  expect(body).toContain("tui-entry.mjs");
+  expect(body).toContain("/dev/tty");
+  expect(body).toContain("__DOSUI_TUI_BUNDLE_9f79b50e__");
+});
+
 test("mobile viewport keeps the character screen visible", async ({ page }) => {
   await page.goto("/");
   await page.setViewportSize({ width: 390, height: 844 });

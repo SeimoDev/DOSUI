@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { cac } from "cac";
 import { build as esbuild } from "esbuild";
@@ -9,11 +9,12 @@ import { transformFile } from "@swc/core";
 export type BuildTarget = "web" | "legacy-web" | "tui";
 export type DevTarget = "web" | "tui";
 
-interface CliOptions {
+export interface CliOptions {
   entry?: string;
   target?: BuildTarget | DevTarget;
   outDir?: string;
-  port?: number;
+  host?: string;
+  port?: number | string;
   cwd?: string;
 }
 
@@ -28,13 +29,14 @@ export function runCli(argv = process.argv): void {
     });
 
   cli
-    .command("dev", "Run a DOSUI app in development mode")
+    .command("dev [host] [port]", "Run a DOSUI app in development mode")
     .option("--target <target>", "web or tui", { default: "web" })
     .option("--entry <entry>", "Application entry file", { default: "src/app.ts" })
-    .option("--port <port>", "Web dev server port", { default: 5173 })
+    .option("--host <host>", "Web dev server host")
+    .option("--port <port>", "Web dev server port")
     .option("--cwd <cwd>", "Application working directory")
-    .action(function (options: CliOptions) {
-      dev(options).catch(handleError);
+    .action(function (hostArg: string | undefined, portArg: string | undefined, options: CliOptions) {
+      dev(applyDevPositionals(hostArg, portArg, options)).catch(handleError);
     });
 
   cli
@@ -66,6 +68,7 @@ export async function dev(options: CliOptions): Promise<void> {
     await runCommand("pnpm", ["exec", "tsx", tuiWrapper], { stdio: "inherit" });
     return;
   }
+  var serverOptions = resolveDevServerOptions(options);
   var outDir = path.resolve(cwd, ".dosui", "dev");
   await build({
     entry: options.entry,
@@ -73,7 +76,7 @@ export async function dev(options: CliOptions): Promise<void> {
     outDir: outDir,
     cwd: cwd
   });
-  serveStatic(path.join(outDir, "web"), Number(options.port || 5173));
+  serveStatic(path.join(outDir, "web"), serverOptions.port, serverOptions.host);
 }
 
 export async function build(options: CliOptions): Promise<void> {
@@ -95,6 +98,7 @@ export async function build(options: CliOptions): Promise<void> {
   }
   var legacy = target === "legacy-web";
   await bundleApp(wrapper, path.join(outDir, legacy ? "legacy-web-entry.global.js" : "web-entry.js"), target);
+  await writeTuiLauncher(cwd, entry, outDir);
   writeFileSync(path.join(outDir, "index.html"), createHtml(legacy), "utf8");
   console.log("DOSUI " + target + " bundle written to " + outDir);
 }
@@ -141,6 +145,54 @@ function writeWrapper(options: { cwd: string; entry: string; target: BuildTarget
 
 function resolveCwd(options: CliOptions): string {
   return path.resolve(process.cwd(), options.cwd || ".");
+}
+
+export function applyDevPositionals(hostArg: string | undefined, portArg: string | undefined, options: CliOptions): CliOptions {
+  var next = Object.assign({}, options);
+  if (hostArg) {
+    if (isPortValue(hostArg) && !next.port && !portArg) {
+      next.port = hostArg;
+    } else if (!next.host) {
+      next.host = hostArg;
+    }
+  }
+  if (portArg && !next.port) {
+    next.port = portArg;
+  }
+  return next;
+}
+
+export function resolveDevServerOptions(options: CliOptions): { host: string; port: number } {
+  var host = toUsableString(options.host) || readEnvValue("npm_config_host") || readEnvValue("DOSUI_HOST") || "127.0.0.1";
+  var portValue =
+    toUsableString(options.port) || readEnvValue("npm_config_port") || readEnvValue("DOSUI_PORT") || readEnvValue("PORT") || "5173";
+  var port = Number(portValue);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error("Invalid dev server port: " + portValue);
+  }
+  return { host: host, port: port };
+}
+
+function readEnvValue(name: string): string | undefined {
+  return toUsableString(process.env[name]);
+}
+
+function toUsableString(value: unknown): string | undefined {
+  if (typeof value === "number") {
+    return String(value);
+  }
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  var trimmed = value.trim();
+  if (!trimmed || trimmed === "true" || trimmed === "false") {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function isPortValue(value: string): boolean {
+  return /^\d+$/.test(value);
 }
 
 function resolveEntry(cwd: string, entry?: string): string {
@@ -225,18 +277,74 @@ async function bundleApp(entry: string, outfile: string, target: BuildTarget): P
   }
 }
 
+async function writeTuiLauncher(cwd: string, entry: string, outDir: string): Promise<void> {
+  var tmpDir = path.resolve(cwd, ".dosui", "tmp");
+  var wrapper = writeWrapper({
+    cwd: cwd,
+    entry: entry,
+    target: "tui",
+    outDir: tmpDir
+  });
+  var bundleFile = path.join(tmpDir, "site-tui-entry.js");
+  await bundleApp(wrapper, bundleFile, "tui");
+  var bundle = readFileSync(bundleFile, "utf8").replace(/\r\n/g, "\n");
+  bundle = bundle.replace(/\n\/\/# sourceMappingURL=.*(?:\n)?$/g, "\n");
+  var launcherFile = path.join(outDir, "tui.sh");
+  writeFileSync(launcherFile, createTuiShellScript(bundle), "utf8");
+  chmodSync(launcherFile, 0o755);
+  removeIfExists(bundleFile);
+  removeIfExists(bundleFile + ".map");
+}
+
+function createTuiShellScript(bundle: string): string {
+  var delimiter = "__DOSUI_TUI_BUNDLE_9f79b50e__";
+  if (bundle.indexOf(delimiter) >= 0) {
+    throw new Error("Unable to generate tui.sh because the bundle contains the heredoc delimiter.");
+  }
+  return (
+    "#!/usr/bin/env bash\n" +
+    "set -euo pipefail\n\n" +
+    'NODE_BIN="${DOSUI_NODE:-node}"\n' +
+    'if ! command -v "$NODE_BIN" >/dev/null 2>&1; then\n' +
+    '  echo "DOSUI TUI requires Node.js 20 or newer." >&2\n' +
+    "  exit 1\n" +
+    "fi\n\n" +
+    "NODE_MAJOR=\"$($NODE_BIN -p 'Number(process.versions.node.split(\".\")[0])' 2>/dev/null || echo 0)\"\n" +
+    'if [ "${NODE_MAJOR:-0}" -lt 20 ]; then\n' +
+    '  echo "DOSUI TUI requires Node.js 20 or newer. Current: $($NODE_BIN -v 2>/dev/null || echo unknown)" >&2\n' +
+    "  exit 1\n" +
+    "fi\n\n" +
+    'TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dosui-tui.XXXXXX")"\n' +
+    'cleanup() { rm -rf "$TMP_DIR"; }\n' +
+    "trap cleanup EXIT INT TERM\n" +
+    'BUNDLE="$TMP_DIR/tui-entry.mjs"\n' +
+    'cat > "$BUNDLE" <<\'' +
+    delimiter +
+    "'\n" +
+    bundle +
+    "\n" +
+    delimiter +
+    "\n\n" +
+    "if [ -r /dev/tty ]; then\n" +
+    '  "$NODE_BIN" "$BUNDLE" "$@" < /dev/tty\n' +
+    "else\n" +
+    '  "$NODE_BIN" "$BUNDLE" "$@"\n' +
+    "fi\n"
+  );
+}
+
 function removeIfExists(file: string): void {
   if (existsSync(file)) {
     unlinkSync(file);
   }
 }
 
-function serveStatic(root: string, port: number): void {
+function serveStatic(root: string, port: number, host: string): void {
   var resolvedRoot = path.resolve(root);
-  listenStatic(resolvedRoot, port, 20);
+  listenStatic(resolvedRoot, port, host, 20);
 }
 
-function listenStatic(root: string, port: number, attemptsLeft: number): void {
+function listenStatic(root: string, port: number, host: string, attemptsLeft: number): void {
   var server = createServer(function (req, res) {
     var url = req.url ? req.url.split("?")[0] : "/";
     var file = path.resolve(root, url === "/" ? "index.html" : decodeURIComponent(url).replace(/^\/+/, ""));
@@ -258,16 +366,25 @@ function listenStatic(root: string, port: number, attemptsLeft: number): void {
   server.on("error", function (error: NodeJS.ErrnoException) {
     if (error.code === "EADDRINUSE" && attemptsLeft > 1) {
       var nextPort = port + 1;
-      console.warn("Port " + port + " is already in use, trying " + nextPort + "...");
-      listenStatic(root, nextPort, attemptsLeft - 1);
+      console.warn("Port " + port + " is already in use on " + host + ", trying " + nextPort + "...");
+      listenStatic(root, nextPort, host, attemptsLeft - 1);
       return;
     }
     console.error(error.message);
     process.exitCode = 1;
   });
-  server.listen(port, "127.0.0.1", function () {
-    console.log("DOSUI web dev server: http://127.0.0.1:" + port);
+  server.listen(port, host, function () {
+    var address = server.address();
+    var actualPort = typeof address === "object" && address ? address.port : port;
+    console.log("DOSUI web dev server: http://" + formatHostForUrl(host) + ":" + actualPort);
   });
+}
+
+function formatHostForUrl(host: string): string {
+  if (host.indexOf(":") >= 0 && host.charAt(0) !== "[") {
+    return "[" + host + "]";
+  }
+  return host;
 }
 
 function createHtml(legacy: boolean): string {
@@ -355,7 +472,7 @@ function initApp(): string {
 }
 
 function initReadme(): string {
-  return "# DOSUI App\n\nRun `pnpm dev` for Web or `pnpm dev:tui` for terminal TUI.\n";
+  return "# DOSUI App\n\nRun `pnpm dev` for Web or `pnpm dev:tui` for terminal TUI.\n\nUse `pnpm dev -- --host 0.0.0.0 --port 5174` to bind the Web dev server to a custom host or port.\n";
 }
 
 function handleError(error: unknown): void {
