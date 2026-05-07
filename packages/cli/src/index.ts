@@ -50,7 +50,7 @@ export function runCli(argv = process.argv): void {
     });
 
   cli.help();
-  cli.version("0.1.0");
+  cli.version("0.2.0");
   var normalizedArgv = argv.length >= 2 && /node(\.exe)?$/i.test(path.basename(argv[0])) ? argv : ["node", "dosui"].concat(argv);
   cli.parse(normalizedArgv);
 }
@@ -423,11 +423,11 @@ function initPackageJson(): string {
         "build:tui": "dosui build --target tui --entry src/app.ts"
       },
       dependencies: {
-        "@dosui/core": "^0.1.0",
-        "@dosui/web": "^0.1.0",
-        "@dosui/tui": "^0.1.0",
-        "@dosui/widgets": "^0.1.0",
-        "@dosui/cli": "^0.1.0"
+        "@dosui/core": "^0.2.0",
+        "@dosui/web": "^0.2.0",
+        "@dosui/tui": "^0.2.0",
+        "@dosui/widgets": "^0.2.0",
+        "@dosui/cli": "^0.2.0"
       }
     },
     null,
