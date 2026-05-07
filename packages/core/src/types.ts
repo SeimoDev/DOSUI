@@ -88,6 +88,8 @@ export interface LegacyConfig {
 export interface CrtEffectConfig {
   enabled: boolean;
   curvature: number;
+  edgeRefraction: number;
+  edgeRefractionWidth: number;
   flicker: number;
   jitter: number;
   noise: number;

@@ -37,6 +37,8 @@ export const defaultLegacyConfig: LegacyConfig = {
 export const defaultCrtEffectConfig: CrtEffectConfig = {
   enabled: false,
   curvature: 0.18,
+  edgeRefraction: 0.22,
+  edgeRefractionWidth: 0.07,
   flicker: 0.08,
   jitter: 0.35,
   noise: 0.08,

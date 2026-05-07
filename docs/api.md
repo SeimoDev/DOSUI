@@ -7,7 +7,7 @@
 - `theme`: black-background DOS palette with configurable `primary`, `accent`, `success`, `warning`, `danger`, and `muted` colors.
 - `screen`: fixed character geometry, CJK width handling, and box style.
 - `targets`: Web/TUI target options, including Termux Browser touch controls.
-- `crt`: optional Web CRT simulation with `enabled`, `curvature`, `flicker`, `jitter`, `noise`, `scanlines`, `vignette`, and `refreshRateMs`.
+- `crt`: optional Web CRT simulation with `enabled`, `curvature`, `edgeRefraction`, `edgeRefractionWidth`, `flicker`, `jitter`, `noise`, `scanlines`, `vignette`, and `refreshRateMs`.
 - `mouse`: pointer capture options with `enabled`, `hideSystemCursor`, `cursor`, `hoverSelection`, and `click`. `cursor` can be `"cell"`, `"hidden"`, or `"system"`; `"cell"` hides the browser cursor and draws a glowing DOS character cell at the hooked mouse position.
 - `legacy`: IE11-oriented legacy build flags.
 

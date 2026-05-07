@@ -42,6 +42,27 @@ test("hooked mouse renders a glowing DOS cell cursor", async ({ page }) => {
   expect(box.height).toBeGreaterThan(0);
 });
 
+test("CRT renders corner glass warp without duplicate screens", async ({ page }) => {
+  await page.goto("/");
+  const layer = page.locator('[data-dosui-crt-glass="corner-warp"]');
+  await expect(layer).toBeVisible();
+  await expect(page.locator("pre")).toHaveCount(1);
+  const preFilter = await page.locator("pre").evaluate(function (element) {
+    return getComputedStyle(element as HTMLElement).filter || (element as HTMLElement).style.filter;
+  });
+  expect(preFilter).toContain("url");
+  const clipPath = await page.locator('[data-dosui-viewport="crt"]').evaluate(function (element) {
+    return getComputedStyle(element as HTMLElement).clipPath || (element as HTMLElement).style.clipPath;
+  });
+  expect(clipPath === "none" || clipPath === "").toBe(true);
+  const box = await layer.boundingBox();
+  if (!box) {
+    throw new Error("CRT glass layer bounding box was not available");
+  }
+  expect(box.width).toBeGreaterThan(0);
+  expect(box.height).toBeGreaterThan(0);
+});
+
 test("mobile viewport keeps the character screen visible", async ({ page }) => {
   await page.goto("/");
   await page.setViewportSize({ width: 390, height: 844 });

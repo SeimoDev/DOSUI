@@ -25,6 +25,12 @@ export class WebRenderer {
   private root: HTMLElement;
   private shell: HTMLDivElement;
   private pre: HTMLPreElement;
+  private warpSvg: SVGSVGElement;
+  private warpFilter: SVGFilterElement;
+  private warpImage: SVGElement;
+  private warpDisplacement: SVGElement;
+  private warpFilterId: string;
+  private glassLayer: HTMLDivElement;
   private overlay: HTMLDivElement;
   private mouseCursor: HTMLDivElement;
   private options: WebRendererOptions;
@@ -45,6 +51,13 @@ export class WebRenderer {
     this.root = resolveRoot(this.options.root);
     this.shell = document.createElement("div");
     this.pre = document.createElement("pre");
+    var warp = createWarpFilter();
+    this.warpSvg = warp.svg;
+    this.warpFilter = warp.filter;
+    this.warpImage = warp.image;
+    this.warpDisplacement = warp.displacement;
+    this.warpFilterId = warp.id;
+    this.glassLayer = document.createElement("div");
     this.overlay = document.createElement("div");
     this.mouseCursor = document.createElement("div");
     this.runtime = createRuntime(app, Object.assign({}, this.options, { widgets: createDefaultWidgets }));
@@ -56,10 +69,14 @@ export class WebRenderer {
     applyRootStyle(this.root);
     applyShellStyle(this.shell);
     applyPreStyle(this.pre);
+    applyWarpSvgStyle(this.warpSvg);
+    applyGlassLayerStyle(this.glassLayer);
     applyOverlayStyle(this.overlay);
     applyMouseCursorStyle(this.mouseCursor);
     this.root.innerHTML = "";
+    this.shell.appendChild(this.warpSvg);
     this.shell.appendChild(this.pre);
+    this.shell.appendChild(this.glassLayer);
     this.shell.appendChild(this.overlay);
     this.shell.appendChild(this.mouseCursor);
     this.root.appendChild(this.shell);
@@ -100,8 +117,9 @@ export class WebRenderer {
     var renderer = this;
     return this.runtime.render().then(function (frame) {
       if (!renderer.disposed) {
+        var html = renderFrameToHtml(frame);
         renderer.lastFrame = frame;
-        renderer.pre.innerHTML = renderFrameToHtml(frame);
+        renderer.pre.innerHTML = html;
         renderer.pre.style.backgroundColor = frame.theme.background;
         renderer.pre.style.color = frame.theme.foreground;
         renderer.applyMouseConfig(frame.config.mouse);
@@ -263,30 +281,35 @@ export class WebRenderer {
   private applyCrtConfig(config: CrtEffectConfig): void {
     if (!config.enabled) {
       this.stopCrtTimer();
+      this.glassLayer.style.display = "none";
       this.overlay.style.display = "none";
       this.shell.style.borderRadius = "0";
       this.shell.style.boxShadow = "none";
       this.shell.style.transform = "none";
       this.shell.style.filter = "none";
+      this.pre.style.filter = "none";
       this.pre.style.textShadow = "none";
       this.pre.style.transform = "none";
       this.mouseCursor.style.transform = "none";
       return;
     }
     var curvature = clamp(config.curvature, 0, 1);
+    this.updateCrtWarp(config);
+    this.updateCornerGlass(config);
     this.overlay.style.display = "block";
     this.overlay.style.backgroundImage =
       (config.scanlines ? "repeating-linear-gradient(0deg, rgba(0,0,0,0.18) 0px, rgba(0,0,0,0.18) 1px, rgba(255,255,255,0.03) 2px, rgba(255,255,255,0.03) 4px)," : "") +
       "radial-gradient(ellipse at center, rgba(255,255,255,0) 45%, rgba(0,0,0," +
       clamp(config.vignette, 0, 0.85) +
       ") 100%)";
-    this.shell.style.borderRadius = Math.round(8 + curvature * 42) + "px";
+    this.shell.style.borderRadius = Math.round(10 + curvature * 54 + clamp(config.edgeRefraction, 0, 1) * 18) + "px";
     this.shell.style.boxShadow =
       "inset 0 0 " +
       Math.round(22 + curvature * 70) +
-      "px rgba(0,0,0,0.85), inset 0 0 10px rgba(0,255,102,0.18)";
+      "px rgba(0,0,0,0.82), inset 0 0 10px rgba(0,255,102,0.18)";
     this.shell.style.transform = "perspective(900px) scale(" + (1 - curvature * 0.018).toFixed(3) + ")";
     this.pre.style.textShadow = "0 0 5px currentColor";
+    this.pre.style.transform = screenTransform(config, 0, 0);
     this.startCrtTimer(config);
   }
 
@@ -304,7 +327,7 @@ export class WebRenderer {
       var x = (Math.random() - 0.5) * jitter;
       var y = (Math.random() - 0.5) * jitter;
       var brightness = 1 + (Math.random() - 0.5) * flicker;
-      renderer.pre.style.transform = "translate(" + x.toFixed(2) + "px," + y.toFixed(2) + "px)";
+      renderer.pre.style.transform = screenTransform(crt, x, y);
       renderer.mouseCursor.style.transform = "translate(" + x.toFixed(2) + "px," + y.toFixed(2) + "px)";
       renderer.shell.style.filter = "brightness(" + brightness.toFixed(3) + ")";
       renderer.overlay.style.opacity = String(0.55 + Math.random() * noise);
@@ -316,6 +339,50 @@ export class WebRenderer {
       clearInterval(this.crtTimer);
       this.crtTimer = undefined;
     }
+  }
+
+  private updateCrtWarp(config: CrtEffectConfig): void {
+    var strength = clamp(config.edgeRefraction, 0, 1);
+    if (strength <= 0) {
+      this.pre.style.filter = "none";
+      return;
+    }
+    var rect = this.pre.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      this.pre.style.filter = "none";
+      return;
+    }
+    var scale = Math.max(2, Math.round(Math.min(42, Math.min(rect.width, rect.height) * (0.018 + strength * 0.055))));
+    var filterX = -scale * 2;
+    var filterY = -scale * 2;
+    var filterWidth = Math.round(rect.width + scale * 4);
+    var filterHeight = Math.round(rect.height + scale * 4);
+    this.warpFilter.setAttribute("x", String(filterX));
+    this.warpFilter.setAttribute("y", String(filterY));
+    this.warpFilter.setAttribute("width", String(filterWidth));
+    this.warpFilter.setAttribute("height", String(filterHeight));
+    this.warpImage.setAttribute("x", String(filterX));
+    this.warpImage.setAttribute("y", String(filterY));
+    this.warpImage.setAttribute("width", String(filterWidth));
+    this.warpImage.setAttribute("height", String(filterHeight));
+    this.warpDisplacement.setAttribute("scale", String(scale));
+    var map = createWarpMapDataUrl(strength, clamp(config.edgeRefractionWidth, 0.02, 0.2));
+    this.warpImage.setAttribute("href", map);
+    this.warpImage.setAttributeNS("http://www.w3.org/1999/xlink", "href", map);
+    this.pre.style.filter = "url(#" + this.warpFilterId + ")";
+  }
+
+  private updateCornerGlass(config: CrtEffectConfig): void {
+    var strength = clamp(config.edgeRefraction, 0, 1);
+    var curvature = clamp(config.curvature, 0, 1);
+    if (strength <= 0) {
+      this.glassLayer.style.display = "none";
+      return;
+    }
+    this.glassLayer.style.display = "block";
+    this.glassLayer.style.backgroundImage = cornerGlassBackground(strength, clamp(config.edgeRefractionWidth, 0.02, 0.2));
+    this.glassLayer.style.boxShadow = cornerGlassShadow(strength, curvature);
+    this.glassLayer.style.opacity = String(0.46 + strength * 0.28);
   }
 
   private installTouchControls(): void {
@@ -445,6 +512,7 @@ function applyRootStyle(root: HTMLElement): void {
 }
 
 function applyShellStyle(shell: HTMLDivElement): void {
+  shell.setAttribute("data-dosui-viewport", "crt");
   shell.style.position = "relative";
   shell.style.width = "100%";
   shell.style.height = "100vh";
@@ -468,6 +536,62 @@ function applyPreStyle(pre: HTMLPreElement): void {
   pre.style.transformOrigin = "50% 50%";
 }
 
+function createWarpFilter(): {
+  svg: SVGSVGElement;
+  filter: SVGFilterElement;
+  image: SVGElement;
+  displacement: SVGElement;
+  id: string;
+} {
+  var ns = "http://www.w3.org/2000/svg";
+  var svg = document.createElementNS(ns, "svg") as SVGSVGElement;
+  var defs = document.createElementNS(ns, "defs");
+  var filter = document.createElementNS(ns, "filter") as SVGFilterElement;
+  var image = document.createElementNS(ns, "feImage") as SVGElement;
+  var displacement = document.createElementNS(ns, "feDisplacementMap") as SVGElement;
+  var id = "dosui-crt-warp-" + Math.floor(Math.random() * 1000000000);
+  filter.setAttribute("id", id);
+  filter.setAttribute("filterUnits", "userSpaceOnUse");
+  filter.setAttribute("color-interpolation-filters", "sRGB");
+  image.setAttribute("result", "warp-map");
+  image.setAttribute("preserveAspectRatio", "none");
+  displacement.setAttribute("in", "SourceGraphic");
+  displacement.setAttribute("in2", "warp-map");
+  displacement.setAttribute("xChannelSelector", "R");
+  displacement.setAttribute("yChannelSelector", "G");
+  filter.appendChild(image);
+  filter.appendChild(displacement);
+  defs.appendChild(filter);
+  svg.appendChild(defs);
+  return { svg: svg, filter: filter, image: image, displacement: displacement, id: id };
+}
+
+function applyWarpSvgStyle(svg: SVGSVGElement): void {
+  svg.setAttribute("aria-hidden", "true");
+  svg.style.position = "absolute";
+  svg.style.width = "0";
+  svg.style.height = "0";
+  svg.style.left = "-9999px";
+  svg.style.top = "-9999px";
+  svg.style.pointerEvents = "none";
+}
+
+function applyGlassLayerStyle(layer: HTMLDivElement): void {
+  layer.setAttribute("data-dosui-crt-glass", "corner-warp");
+  layer.setAttribute("aria-hidden", "true");
+  layer.style.display = "none";
+  layer.style.position = "absolute";
+  layer.style.left = "0";
+  layer.style.top = "0";
+  layer.style.width = "100%";
+  layer.style.height = "100%";
+  layer.style.zIndex = "2";
+  layer.style.pointerEvents = "none";
+  layer.style.overflow = "hidden";
+  layer.style.transformOrigin = "50% 50%";
+  layer.style.mixBlendMode = "screen";
+}
+
 function applyOverlayStyle(overlay: HTMLDivElement): void {
   overlay.style.display = "none";
   overlay.style.position = "absolute";
@@ -475,7 +599,7 @@ function applyOverlayStyle(overlay: HTMLDivElement): void {
   overlay.style.top = "0";
   overlay.style.right = "0";
   overlay.style.bottom = "0";
-  overlay.style.zIndex = "2";
+  overlay.style.zIndex = "3";
   overlay.style.pointerEvents = "none";
 }
 
@@ -486,12 +610,99 @@ function applyMouseCursorStyle(cursor: HTMLDivElement): void {
   cursor.style.position = "absolute";
   cursor.style.left = "0";
   cursor.style.top = "0";
-  cursor.style.zIndex = "3";
+  cursor.style.zIndex = "4";
   cursor.style.pointerEvents = "none";
   cursor.style.boxSizing = "border-box";
   cursor.style.borderStyle = "solid";
   cursor.style.borderWidth = "1px";
   cursor.style.opacity = "0.78";
+}
+
+function screenTransform(config: CrtEffectConfig, jitterX: number, jitterY: number): string {
+  var bend = clamp(config.edgeRefraction, 0, 1);
+  var curvature = clamp(config.curvature, 0, 1);
+  var scale = 1 + bend * 0.006 + curvature * 0.002;
+  return "translate(" + jitterX.toFixed(2) + "px," + jitterY.toFixed(2) + "px) scale(" + scale.toFixed(4) + ")";
+}
+
+function cornerGlassBackground(strength: number, width: number): string {
+  var highlight = (0.05 + strength * 0.14).toFixed(3);
+  var dark = (0.12 + strength * 0.24).toFixed(3);
+  var rim = Math.round(width * 100);
+  return (
+    "radial-gradient(circle at 0 0, rgba(255,255,255," +
+    highlight +
+    ") 0, rgba(255,255,255,0.04) " +
+    rim +
+    "%, rgba(0,0,0," +
+    dark +
+    ") 100%)," +
+    "radial-gradient(circle at 100% 0, rgba(255,255,255," +
+    highlight +
+    ") 0, rgba(255,255,255,0.04) " +
+    rim +
+    "%, rgba(0,0,0," +
+    dark +
+    ") 100%)," +
+    "radial-gradient(circle at 100% 100%, rgba(255,255,255," +
+    highlight +
+    ") 0, rgba(255,255,255,0.04) " +
+    rim +
+    "%, rgba(0,0,0," +
+    dark +
+    ") 100%)," +
+    "radial-gradient(circle at 0 100%, rgba(255,255,255," +
+    highlight +
+    ") 0, rgba(255,255,255,0.04) " +
+    rim +
+    "%, rgba(0,0,0," +
+    dark +
+    ") 100%)"
+  );
+}
+
+function cornerGlassShadow(strength: number, curvature: number): string {
+  var dark = (0.24 + strength * 0.26).toFixed(3);
+  var light = (0.08 + strength * 0.14).toFixed(3);
+  var blur = Math.round(26 + strength * 54 + curvature * 26);
+  return "inset 0 0 " + blur + "px rgba(0,0,0," + dark + "), inset 0 0 " + Math.round(8 + strength * 22) + "px rgba(255,255,255," + light + ")";
+}
+
+function createWarpMapDataUrl(strength: number, edgeWidth: number): string {
+  var size = 192;
+  var canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  var context = canvas.getContext("2d");
+  if (!context) {
+    return "";
+  }
+  var image = context.createImageData(size, size);
+  var edgeStart = Math.max(0.5, 1 - edgeWidth * 3.6);
+  for (var y = 0; y < size; y += 1) {
+    for (var x = 0; x < size; x += 1) {
+      var nx = (x / (size - 1)) * 2 - 1;
+      var ny = (y / (size - 1)) * 2 - 1;
+      var r2 = nx * nx + ny * ny;
+      var edge = smoothStep(edgeStart, 1, Math.max(Math.abs(nx), Math.abs(ny)));
+      var corner = smoothStep(0.45, 1.42, Math.sqrt(r2));
+      var warp = strength * (0.42 * r2 + 0.36 * edge + 0.22 * corner);
+      var dx = clamp(nx * warp, -1, 1);
+      var dy = clamp(ny * warp, -1, 1);
+      var offset = (y * size + x) * 4;
+      image.data[offset] = Math.round(128 + dx * 127);
+      image.data[offset + 1] = Math.round(128 + dy * 127);
+      image.data[offset + 2] = 128;
+      image.data[offset + 3] = 255;
+    }
+  }
+  context.putImageData(image, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+function smoothStep(edge0: number, edge1: number, value: number): number {
+  var t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 function mouseCursorMode(config: MouseConfig): "cell" | "hidden" | "system" {

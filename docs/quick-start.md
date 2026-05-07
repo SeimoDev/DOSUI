@@ -35,6 +35,8 @@ export default defineConfig({
   crt: {
     enabled: true,
     curvature: 0.22,
+    edgeRefraction: 0.42,
+    edgeRefractionWidth: 0.08,
     flicker: 0.08,
     jitter: 0.45,
     noise: 0.12,

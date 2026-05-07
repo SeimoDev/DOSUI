@@ -6,7 +6,7 @@ The Web renderer writes to a single `<pre>` node with inline `<span>` styles. It
 
 The legacy Web build imports `core-js/stable`, bundles as an IIFE, and targets ES5 syntax. Application code should avoid platform APIs that cannot be polyfilled in IE11.
 
-CRT simulation is a Web-only visual layer. When `crt.enabled` is true, DOSUI wraps the character screen in a viewport that applies rounded edge curvature, inset vignette, scanlines, text glow, random brightness flicker, and sub-pixel jitter. These effects are intentionally cosmetic and do not change the virtual character buffer.
+CRT simulation is a Web-only visual layer. When `crt.enabled` is true, DOSUI wraps the character screen in a single warped viewport that applies continuous SVG displacement for barrel-style edge curvature, glass highlight/darkening, inset vignette, scanlines, text glow, random brightness flicker, and sub-pixel jitter. Edge refraction does not duplicate the character screen or change the virtual character buffer.
 
 Mouse capture is also Web-only. When `mouse.enabled` is true, pointer movement is mapped to character-cell coordinates. With the default hooked cursor mode, the browser cursor is hidden over the DOSUI viewport and DOSUI draws a single glowing character-cell cursor at the mapped position. Set `mouse.cursor` to `"hidden"` for a fully hidden pointer or `"system"` to keep the browser pointer. Legacy builds keep the same API, but older browsers may show reduced visual CRT fidelity.
 

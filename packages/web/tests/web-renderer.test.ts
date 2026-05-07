@@ -19,7 +19,7 @@ describe("web renderer", function () {
   it("keeps CRT and mouse config in rendered frames", async function () {
     var app = defineApp({
       config: {
-        crt: { enabled: true, curvature: 0.3 },
+        crt: { enabled: true, curvature: 0.3, edgeRefraction: 0.5 },
         mouse: { enabled: true, hideSystemCursor: true, cursor: "cell" }
       },
       routes: {
@@ -31,6 +31,7 @@ describe("web renderer", function () {
     var frame = await createRuntime(app, { width: 12, height: 3 }).render();
     expect(frame.config.crt.enabled).toBe(true);
     expect(frame.config.crt.curvature).toBe(0.3);
+    expect(frame.config.crt.edgeRefraction).toBe(0.5);
     expect(frame.config.mouse.hideSystemCursor).toBe(true);
     expect(frame.config.mouse.cursor).toBe("cell");
   });
