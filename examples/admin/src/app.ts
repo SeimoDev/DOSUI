@@ -100,7 +100,13 @@ export default defineApp<AdminState>({
         page: state.page,
         pageSize: 8,
         selectedIndex: state.selectedIndex,
-        sortBy: "name"
+        sortBy: "name",
+        onHover: function (index) {
+          state.selectedIndex = index;
+        },
+        onSelect: function (_index, row) {
+          ctx.nav.goto("edit", { id: row.id });
+        }
       });
 
       if (state.saved) {
@@ -113,20 +119,27 @@ export default defineApp<AdminState>({
       }
 
       ctx.keys.bind("down", function () {
-        state.selectedIndex = Math.min(rows.length - 1, state.selectedIndex + 1);
+        if (ctx.focus.id() === "table:customers") {
+          state.selectedIndex = Math.min(rows.length - 1, state.selectedIndex + 1);
+        }
       });
       ctx.keys.bind("up", function () {
-        state.selectedIndex = Math.max(0, state.selectedIndex - 1);
+        if (ctx.focus.id() === "table:customers") {
+          state.selectedIndex = Math.max(0, state.selectedIndex - 1);
+        }
       });
       ctx.keys.bind("enter", function () {
-        if (selected) {
+        if (ctx.focus.id() === "table:customers" && selected) {
           ctx.nav.goto("edit", { id: selected.id });
         }
       });
       ctx.keys.bind("esc", function () {
         state.saved = false;
       });
-      ctx.screen.status("UP/DN select  Enter edit  F2 editor  Ctrl+S save  ESC close");
+      var focus = ctx.focus.current();
+      ctx.screen.status(
+        "Tab focus: " + (focus && focus.description ? focus.description : focus ? focus.id : "none") + "  UP/DN select  Enter edit  Ctrl+S save"
+      );
     }),
     edit: defineRoute(function (ctx) {
       var id = String(ctx.params.id || customers[Math.min(ctx.state.selectedIndex, customers.length - 1)].id);
@@ -205,4 +218,3 @@ function filterRows(rows: Customer[], query: string): Customer[] {
     return [row.name, row.city, row.tier, row.status].join(" ").toLowerCase().indexOf(term) >= 0;
   });
 }
-

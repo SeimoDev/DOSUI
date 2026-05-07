@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, defineApp, defineRoute } from "@dosui/core";
-import { renderFrameToHtml } from "../src";
+import { isTermuxBrowserLike, renderFrameToHtml } from "../src";
 
 describe("web renderer", function () {
   it("renders escaped HTML spans from a frame", async function () {
@@ -14,5 +14,27 @@ describe("web renderer", function () {
     var frame = await createRuntime(app, { width: 12, height: 3 }).render();
     expect(renderFrameToHtml(frame)).toContain("&lt;DOSUI&gt;");
     expect(renderFrameToHtml(frame)).toContain("<span");
+  });
+
+  it("keeps CRT and mouse config in rendered frames", async function () {
+    var app = defineApp({
+      config: {
+        crt: { enabled: true, curvature: 0.3 },
+        mouse: { enabled: true, hideSystemCursor: true }
+      },
+      routes: {
+        home: defineRoute(function (ctx) {
+          ctx.screen.print("CRT", { x: 0, y: 0 });
+        })
+      }
+    });
+    var frame = await createRuntime(app, { width: 12, height: 3 }).render();
+    expect(frame.config.crt.enabled).toBe(true);
+    expect(frame.config.crt.curvature).toBe(0.3);
+    expect(frame.config.mouse.hideSystemCursor).toBe(true);
+  });
+
+  it("detects mobile Termux-like browsers", function () {
+    expect(isTermuxBrowserLike("Mozilla/5.0 Android Mobile Termux")).toBe(true);
   });
 });

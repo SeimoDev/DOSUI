@@ -1,4 +1,4 @@
-import type { DosConfig, DosConfigResolved, DosTheme, LegacyConfig, ScreenConfig } from "./types";
+import type { CrtEffectConfig, DosConfig, DosConfigResolved, DosTheme, LegacyConfig, MouseConfig, ScreenConfig } from "./types";
 
 export const defaultTheme: DosTheme = {
   name: "dos-green",
@@ -34,6 +34,24 @@ export const defaultLegacyConfig: LegacyConfig = {
   es5: true
 };
 
+export const defaultCrtEffectConfig: CrtEffectConfig = {
+  enabled: false,
+  curvature: 0.18,
+  flicker: 0.08,
+  jitter: 0.35,
+  noise: 0.08,
+  scanlines: true,
+  vignette: 0.35,
+  refreshRateMs: 90
+};
+
+export const defaultMouseConfig: MouseConfig = {
+  enabled: true,
+  hideSystemCursor: true,
+  hoverSelection: true,
+  click: true
+};
+
 export function mergeTheme(base: DosTheme, override?: Partial<DosTheme>): DosTheme {
   return Object.assign({}, base, override || {});
 }
@@ -45,6 +63,8 @@ export function resolveConfig(config?: DosConfig, appTheme?: Partial<DosTheme>):
     screen: Object.assign({}, defaultScreenConfig, (config && config.screen) || {}),
     targets: Object.assign({}, (config && config.targets) || {}),
     keymap: Object.assign({}, (config && config.keymap) || {}),
+    crt: Object.assign({}, defaultCrtEffectConfig, (config && config.crt) || {}),
+    mouse: Object.assign({}, defaultMouseConfig, (config && config.mouse) || {}),
     legacy: Object.assign({}, defaultLegacyConfig, (config && config.legacy) || {})
   };
 }
@@ -62,4 +82,3 @@ export function normalizeColor(theme: DosTheme, value?: string, fallback?: strin
   }
   return value;
 }
-

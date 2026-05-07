@@ -81,12 +81,24 @@ export function renderMenu(ctx: DosContext, options: MenuOptions): void {
     ctx.screen.print(options.title, { x: x, y: y, width: width, fg: theme.primary, bold: true });
     y += 1;
   }
+  var menuFocusId = focusId("menu", options.id || String(x) + ":" + String(y));
   if (options.vertical) {
     var boxHeight = items.length + 2;
-    ctx.screen.box({ x: x, y: y, width: width, height: boxHeight, title: options.id || "Menu" });
+    registerFocusRegion(ctx, menuFocusId, { x: x, y: y, width: width, height: boxHeight }, options.title || "Menu");
+    var verticalFocused = ctx.focus.isFocused(menuFocusId);
+    ctx.screen.box({
+      x: x,
+      y: y,
+      width: width,
+      height: boxHeight,
+      title: options.id || "Menu",
+      style: { fg: verticalFocused ? theme.accent : theme.border, bold: verticalFocused }
+    });
     for (var i = 0; i < items.length; i += 1) {
       var item = items[i];
-      var active = options.selectedId ? options.selectedId === item.id : i === 0;
+      var itemRect = { x: x + 2, y: y + 1 + i, width: width - 4, height: 1 };
+      var hovered = ctx.mouse.isOver(itemRect);
+      var active = hovered || (options.selectedId ? options.selectedId === item.id : i === 0);
       var label = (item.hotkey ? item.hotkey + " " : "") + item.label;
       ctx.screen.print(padText(label, width - 4), {
         x: x + 2,
@@ -94,26 +106,34 @@ export function renderMenu(ctx: DosContext, options: MenuOptions): void {
         width: width - 4,
         fg: item.disabled ? theme.muted : active ? theme.selectionForeground : theme.foreground,
         bg: active ? theme.selectionBackground : theme.background,
-        bold: active
+        bold: active,
+        underline: verticalFocused && active
       });
+      registerMenuRegion(ctx, options, item, i, itemRect);
       bindMenuItem(ctx, item);
     }
     return;
   }
+  registerFocusRegion(ctx, menuFocusId, { x: x, y: y, width: width, height: 1 }, options.title || "Menu");
+  var horizontalFocused = ctx.focus.isFocused(menuFocusId);
   var cursor = x;
   for (var j = 0; j < items.length; j += 1) {
     var menuItem = items[j];
-    var selected = options.selectedId ? options.selectedId === menuItem.id : j === 0;
     var text = " " + menuItem.label + (menuItem.hotkey ? " " + menuItem.hotkey : "") + " ";
+    var itemWidth = visualWidth(text);
+    var horizontalRect = { x: cursor, y: y, width: itemWidth, height: 1 };
+    var selected = ctx.mouse.isOver(horizontalRect) || (options.selectedId ? options.selectedId === menuItem.id : j === 0);
     ctx.screen.print(text, {
       x: cursor,
       y: y,
-      width: Math.min(width - (cursor - x), visualWidth(text)),
+      width: Math.min(width - (cursor - x), itemWidth),
       fg: menuItem.disabled ? theme.muted : selected ? theme.selectionForeground : theme.foreground,
       bg: selected ? theme.selectionBackground : theme.tableHeader,
-      bold: selected
+      bold: selected,
+      underline: horizontalFocused && selected
     });
-    cursor += visualWidth(text) + 1;
+    registerMenuRegion(ctx, options, menuItem, j, horizontalRect);
+    cursor += itemWidth + 1;
     bindMenuItem(ctx, menuItem);
   }
 }
@@ -127,7 +147,10 @@ export function renderForm(ctx: DosContext, options: FormOptions): FormHandle {
   var values: Record<string, string | number | boolean> = {};
   var errors: Record<string, string> = {};
   var height = Math.max(5, fields.length * 2 + 4);
-  ctx.screen.box({ x: x, y: y, width: width, height: height, title: options.title || options.id });
+  var formFocusId = focusId("form", options.id);
+  registerFocusRegion(ctx, formFocusId, { x: x, y: y, width: width, height: height }, options.title || options.id);
+  var formFocused = ctx.focus.isFocused(formFocusId);
+  ctx.screen.box({ x: x, y: y, width: width, height: height, title: options.title || options.id, style: { fg: formFocused ? theme.accent : theme.border } });
   for (var i = 0; i < fields.length; i += 1) {
     var field = fields[i];
     var rawValue =
@@ -204,14 +227,22 @@ export function renderTable<T extends Row>(ctx: DosContext, options: TableOption
   var y = options.y === undefined ? 3 : options.y;
   var width = options.width || ctx.screen.buffer.width - x - 1;
   var height = options.height || Math.min(12, ctx.screen.buffer.height - y - 2);
+  var tableFocusId = focusId("table", options.id);
+  registerFocusRegion(ctx, tableFocusId, { x: x, y: y, width: width, height: height }, options.title || options.id);
+  var tableFocused = ctx.focus.isFocused(tableFocusId);
   var pageSize = Math.max(1, options.pageSize || Math.max(1, height - 4));
   var page = Math.max(1, options.page || 1);
   var sortedRows = sortRows(options.rows || [], options.sortBy, options.sortDirection);
   var totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
   page = Math.min(page, totalPages);
   var visible = sortedRows.slice((page - 1) * pageSize, page * pageSize);
+  var dataRect = { x: x + 2, y: y + 2, width: Math.max(1, width - 4), height: Math.max(1, height - 4) };
+  var hoveredRowOffset = ctx.mouse.rowIn(dataRect);
+  var hoveredIndex =
+    hoveredRowOffset !== undefined && hoveredRowOffset >= 0 && hoveredRowOffset < visible.length ? (page - 1) * pageSize + hoveredRowOffset : undefined;
+  var selectedIndex = hoveredIndex !== undefined ? hoveredIndex : options.selectedIndex;
   var columns = fitColumns(options.columns, width - 4);
-  ctx.screen.box({ x: x, y: y, width: width, height: height, title: options.title || options.id });
+  ctx.screen.box({ x: x, y: y, width: width, height: height, title: options.title || options.id, style: { fg: tableFocused ? theme.accent : theme.border, bold: tableFocused } });
   var headerY = y + 1;
   var cursor = x + 2;
   for (var c = 0; c < columns.length; c += 1) {
@@ -231,8 +262,10 @@ export function renderTable<T extends Row>(ctx: DosContext, options: TableOption
     for (var r = 0; r < visible.length && r < height - 4; r += 1) {
       var row = visible[r];
       var rowY = y + 2 + r;
-      var selected = options.selectedIndex === (page - 1) * pageSize + r;
+      var absoluteIndex = (page - 1) * pageSize + r;
+      var selected = selectedIndex === absoluteIndex;
       cursor = x + 2;
+      registerTableRowRegion(ctx, options, absoluteIndex, row, { x: x + 2, y: rowY, width: Math.max(1, width - 4), height: 1 });
       for (var k = 0; k < columns.length; k += 1) {
         var col = columns[k];
         var raw = row[col.key as keyof T];
@@ -262,7 +295,10 @@ export function renderTable<T extends Row>(ctx: DosContext, options: TableOption
     rows: visible,
     page: page,
     pageSize: pageSize,
-    totalPages: totalPages
+    totalPages: totalPages,
+    selectedIndex: selectedIndex,
+    hoveredIndex: hoveredIndex,
+    hoveredRow: hoveredIndex !== undefined ? sortedRows[hoveredIndex] : undefined
   };
 }
 
@@ -298,6 +334,13 @@ export function renderTabs(ctx: DosContext, options: TabsOptions): void {
   var theme = ctx.theme.current();
   var x = options.x === undefined ? 1 : options.x;
   var y = options.y === undefined ? 1 : options.y;
+  var totalWidth = 0;
+  for (var t = 0; t < options.tabs.length; t += 1) {
+    totalWidth += visualWidth(" " + options.tabs[t].label + " ") + 1;
+  }
+  var tabsFocusId = focusId("tabs", options.id || String(x) + ":" + String(y));
+  registerFocusRegion(ctx, tabsFocusId, { x: x, y: y, width: Math.max(1, totalWidth), height: 1 }, "Tabs");
+  var tabsFocused = ctx.focus.isFocused(tabsFocusId);
   var cursor = x;
   for (var i = 0; i < options.tabs.length; i += 1) {
     var tab = options.tabs[i];
@@ -307,9 +350,10 @@ export function renderTabs(ctx: DosContext, options: TabsOptions): void {
       x: cursor,
       y: y,
       width: visualWidth(label),
-      fg: active ? theme.selectionForeground : theme.foreground,
+      fg: active ? theme.selectionForeground : tabsFocused ? theme.accent : theme.foreground,
       bg: active ? theme.selectionBackground : theme.tableHeader,
-      bold: active
+      bold: active,
+      underline: tabsFocused
     });
     if (tab.route) {
       (function (route) {
@@ -317,6 +361,13 @@ export function renderTabs(ctx: DosContext, options: TabsOptions): void {
           ctx.nav.goto(route);
         });
       })(tab.route);
+    }
+    if (tab.route) {
+      (function (route, tabId, tabX, tabWidth) {
+        registerClickRegion(ctx, "tab:" + tabId, { x: tabX, y: y, width: tabWidth, height: 1 }, function () {
+          ctx.nav.goto(route);
+        });
+      })(tab.route, tab.id, cursor, visualWidth(label));
     }
     cursor += visualWidth(label) + 1;
   }
@@ -370,6 +421,9 @@ export function renderPagination(ctx: DosContext, options: PaginationOptions): {
 
 export function renderInput(ctx: DosContext, options: InputOptions): string {
   var theme = ctx.theme.current();
+  var inputFocusId = focusId("input", options.id);
+  registerFocusRegion(ctx, inputFocusId, { x: options.x, y: options.y, width: options.width, height: options.error ? 2 : 1 }, options.label || options.id);
+  var focused = ctx.focus.isFocused(inputFocusId);
   var raw = options.value === undefined || options.value === null || options.value === "" ? options.placeholder || "" : String(options.value);
   var value = options.value === undefined || options.value === null ? "" : String(options.value);
   var fg = options.disabled ? theme.muted : value ? theme.foreground : theme.muted;
@@ -380,8 +434,9 @@ export function renderInput(ctx: DosContext, options: InputOptions): string {
     x: options.x,
     y: options.y,
     width: options.width,
-    fg: fg,
-    bg: options.disabled ? theme.background : theme.input
+    fg: focused ? theme.selectionForeground : fg,
+    bg: focused ? theme.selectionBackground : options.disabled ? theme.background : theme.input,
+    bold: focused
   });
   if (options.error) {
     ctx.screen.print(options.error, { x: options.x, y: options.y + 1, width: options.width, fg: theme.danger });
@@ -444,6 +499,73 @@ function bindMenuItem(ctx: DosContext, item: MenuOptions["items"][number]): void
     }
     return undefined;
   }, item.label);
+}
+
+function registerMenuRegion(ctx: DosContext, options: MenuOptions, item: MenuOptions["items"][number], index: number, rect: Rect): void {
+  ctx.mouse.register({
+    id: "menu:" + (options.id || "default") + ":" + item.id,
+    rect: rect,
+    disabled: item.disabled,
+    description: item.label,
+    onHover: function () {
+      if (options.onHover) {
+        return options.onHover(item, index);
+      }
+      return undefined;
+    },
+    onClick: function () {
+      if (item.disabled) {
+        return undefined;
+      }
+      if (item.route) {
+        ctx.nav.goto(item.route);
+      }
+      if (item.action) {
+        return item.action();
+      }
+      return undefined;
+    }
+  });
+}
+
+function registerTableRowRegion<T extends Row>(ctx: DosContext, options: TableOptions<T>, index: number, row: T, rect: Rect): void {
+  ctx.mouse.register({
+    id: "table:" + options.id + ":" + index,
+    rect: rect,
+    description: options.id + " row " + index,
+    onHover: function () {
+      if (options.onHover) {
+        return options.onHover(index, row);
+      }
+      return undefined;
+    },
+    onClick: function () {
+      if (options.onSelect) {
+        return options.onSelect(index, row);
+      }
+      return undefined;
+    }
+  });
+}
+
+function registerClickRegion(ctx: DosContext, id: string, rect: Rect, onClick: () => void | Promise<void>): void {
+  ctx.mouse.register({
+    id: id,
+    rect: rect,
+    onClick: onClick
+  });
+}
+
+function registerFocusRegion(ctx: DosContext, id: string, rect: Rect, description?: string): void {
+  ctx.focus.register({
+    id: id,
+    rect: rect,
+    description: description
+  });
+}
+
+function focusId(kind: string, id: string): string {
+  return kind + ":" + id;
 }
 
 function defaultConfirmActions() {

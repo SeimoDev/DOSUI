@@ -85,11 +85,31 @@ export interface LegacyConfig {
   es5: boolean;
 }
 
+export interface CrtEffectConfig {
+  enabled: boolean;
+  curvature: number;
+  flicker: number;
+  jitter: number;
+  noise: number;
+  scanlines: boolean;
+  vignette: number;
+  refreshRateMs: number;
+}
+
+export interface MouseConfig {
+  enabled: boolean;
+  hideSystemCursor: boolean;
+  hoverSelection: boolean;
+  click: boolean;
+}
+
 export interface DosConfig {
   theme?: Partial<DosTheme>;
   screen?: Partial<ScreenConfig>;
   targets?: TargetConfig;
   keymap?: Record<string, string>;
+  crt?: Partial<CrtEffectConfig>;
+  mouse?: Partial<MouseConfig>;
   legacy?: Partial<LegacyConfig>;
 }
 
@@ -98,6 +118,8 @@ export interface DosConfigResolved {
   screen: ScreenConfig;
   targets: TargetConfig;
   keymap: Record<string, string>;
+  crt: CrtEffectConfig;
+  mouse: MouseConfig;
   legacy: LegacyConfig;
 }
 
@@ -177,12 +199,63 @@ export interface ThemeApi {
   setAccent(color: string): DosTheme;
 }
 
+export type DosMouseEventType = "move" | "down" | "up" | "click" | "leave";
+
+export interface MousePosition {
+  x: number;
+  y: number;
+  button?: number;
+  inside: boolean;
+}
+
+export interface DosMouseEvent extends MousePosition {
+  type: DosMouseEventType;
+  regionId?: string;
+  raw?: unknown;
+}
+
+export interface MouseRegion {
+  id: string;
+  rect: Rect;
+  disabled?: boolean;
+  description?: string;
+  onHover?: (event: DosMouseEvent) => void | Promise<void>;
+  onClick?: (event: DosMouseEvent) => void | Promise<void>;
+}
+
+export interface MouseApi {
+  current(): MousePosition | undefined;
+  isOver(rect: Rect): boolean;
+  rowIn(rect: Rect): number | undefined;
+  register(region: MouseRegion): void;
+}
+
+export interface FocusRegion {
+  id: string;
+  rect: Rect;
+  disabled?: boolean;
+  description?: string;
+}
+
+export interface FocusApi {
+  current(): FocusRegion | undefined;
+  id(): string | undefined;
+  isFocused(id: string): boolean;
+  register(region: FocusRegion): void;
+  focus(id: string): boolean;
+  next(): boolean;
+  previous(): boolean;
+  list(): FocusRegion[];
+}
+
 export interface DosContext<TState extends Record<string, unknown> = Record<string, unknown>> {
   screen: ScreenApi;
   ui: DosUiApi;
   nav: NavApi;
   keys: KeysApi;
   theme: ThemeApi;
+  mouse: MouseApi;
+  focus: FocusApi;
   state: TState;
   params: Record<string, unknown>;
   route: RouteLocation;
@@ -216,6 +289,7 @@ export interface MenuOptions {
   items: MenuItem[];
   selectedId?: string;
   vertical?: boolean;
+  onHover?: (item: MenuItem, index: number) => void | Promise<void>;
 }
 
 export type FormFieldType =
@@ -285,6 +359,8 @@ export interface TableOptions<T extends Record<string, unknown> = Record<string,
   sortBy?: keyof T | string;
   sortDirection?: "asc" | "desc";
   emptyText?: string;
+  onHover?: (index: number, row: T) => void | Promise<void>;
+  onSelect?: (index: number, row: T) => void | Promise<void>;
 }
 
 export interface TableHandle<T extends Record<string, unknown> = Record<string, unknown>> {
@@ -293,6 +369,9 @@ export interface TableHandle<T extends Record<string, unknown> = Record<string, 
   page: number;
   pageSize: number;
   totalPages: number;
+  selectedIndex?: number;
+  hoveredIndex?: number;
+  hoveredRow?: T;
 }
 
 export interface DialogAction {

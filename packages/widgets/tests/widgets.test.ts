@@ -43,4 +43,51 @@ describe("widgets", function () {
     await runtime.render();
     expect(seen).toEqual(["Alpha"]);
   });
+
+  it("highlights table rows from mouse hover", async function () {
+    var hovered = -1;
+    var app = defineApp({
+      routes: {
+        home: defineRoute(function (ctx) {
+          ctx.ui.table({
+            id: "customers",
+            x: 0,
+            y: 0,
+            width: 30,
+            height: 8,
+            columns: [{ key: "name", title: "Name", width: 12 }],
+            rows: [{ name: "Alpha" }, { name: "Beta" }],
+            onHover: function (index) {
+              hovered = index;
+            }
+          });
+        })
+      }
+    });
+    var runtime = createRuntime(app, { widgets: createDefaultWidgets, width: 40, height: 10 });
+    await runtime.render();
+    expect(await runtime.dispatchMouse("move", 3, 3)).toBe(true);
+    var frame = await runtime.render();
+    expect(hovered).toBe(1);
+    expect(frame.buffer.get(3, 3).bg).toBe(frame.theme.selectionBackground);
+  });
+
+  it("registers widget focus regions", async function () {
+    var focusId = "";
+    var app = defineApp({
+      routes: {
+        home: defineRoute(function (ctx) {
+          ctx.ui.menu({ id: "main", y: 0, items: [{ id: "one", label: "One" }] });
+          ctx.ui.search({ id: "search", x: 0, y: 2, width: 20 });
+          focusId = ctx.focus.id() || "";
+        })
+      }
+    });
+    var runtime = createRuntime(app, { widgets: createDefaultWidgets, width: 40, height: 10 });
+    await runtime.render();
+    expect(focusId).toBe("menu:main");
+    expect(await runtime.dispatchKey("tab")).toBe(true);
+    await runtime.render();
+    expect(runtime.shouldReload()).toBe(false);
+  });
 });

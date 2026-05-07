@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import http from "node:http";
 
@@ -23,6 +23,7 @@ test("renders DOSUI app in browser", async ({ page }) => {
   const pre = page.locator("pre");
   await expect(pre).toBeVisible();
   await expect(pre).toContainText("DOSUI Customer Console");
+  await expect(pre).toHaveCSS("cursor", "none");
 });
 
 test("mobile viewport keeps the character screen visible", async ({ page }) => {
@@ -30,6 +31,27 @@ test("mobile viewport keeps the character screen visible", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator("pre")).toBeVisible();
   await expect(page.locator("pre")).toContainText("Customer");
+});
+
+test("tab cycles focus areas in the sample", async ({ page }) => {
+  await page.goto("/");
+  const pre = page.locator("pre");
+  await expect(pre).toContainText("Tab focus: Menu");
+  await page.keyboard.press("Tab");
+  await expect(pre).toContainText("Tab focus: Tabs");
+  await page.keyboard.press("Tab");
+  await expect(pre).toContainText("Tab focus: customer-search");
+  await page.keyboard.press("Tab");
+  await expect(pre).toContainText("Tab focus: Customer Query");
+});
+
+test("mouse click selects a table row", async ({ page }) => {
+  await page.goto("/");
+  const pre = page.locator("pre");
+  await expect(pre).toContainText("Customer Query");
+  const cell = await cellPoint(pre, 5, 8);
+  await page.mouse.click(cell.x, cell.y);
+  await expect(pre).toContainText("DOSUI Customer Editor");
 });
 
 async function waitForServer(url: string): Promise<void> {
@@ -59,4 +81,19 @@ function canConnect(url: string): Promise<boolean> {
       resolve(false);
     });
   });
+}
+
+async function cellPoint(locator: Locator, x: number, y: number) {
+  const box = await locator.boundingBox();
+  if (!box) {
+    throw new Error("pre bounding box was not available");
+  }
+  const size = await locator.evaluate(function (element) {
+    const lines = (element as HTMLElement).innerText.split(/\n/g);
+    return { cols: lines[0] ? lines[0].length : 1, rows: lines.length || 1 };
+  });
+  return {
+    x: box.x + ((x + 0.5) * box.width) / size.cols,
+    y: box.y + ((y + 0.5) * box.height) / size.rows
+  };
 }

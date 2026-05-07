@@ -25,6 +25,22 @@ export default defineConfig({
       legacy: true
     }
   },
+  crt: {
+    enabled: true,
+    curvature: 0.22,
+    flicker: 0.08,
+    jitter: 0.45,
+    noise: 0.12,
+    scanlines: true,
+    vignette: 0.38,
+    refreshRateMs: 80
+  },
+  mouse: {
+    enabled: true,
+    hideSystemCursor: true,
+    hoverSelection: true,
+    click: true
+  },
   keymap: {
     save: "ctrl+s",
     edit: "f2",
@@ -36,4 +52,3 @@ export default defineConfig({
     es5: true
   }
 });
-

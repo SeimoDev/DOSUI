@@ -1,9 +1,11 @@
 import {
   createRuntime,
   eventToSequence,
+  type CrtEffectConfig,
   type DosApp,
   type DosConfig,
   type DosKeyEvent,
+  type MouseConfig,
   type RenderFrame,
   type RuntimeOptions,
   type ScreenSegment
@@ -21,29 +23,49 @@ export interface WebRendererOptions extends RuntimeOptions {
 export class WebRenderer {
   readonly runtime: ReturnType<typeof createRuntime>;
   private root: HTMLElement;
+  private shell: HTMLDivElement;
   private pre: HTMLPreElement;
+  private overlay: HTMLDivElement;
   private options: WebRendererOptions;
   private disposed = false;
+  private lastFrame?: RenderFrame;
+  private renderPending = false;
+  private crtTimer?: ReturnType<typeof setInterval>;
   private onKeyDownRef: (event: KeyboardEvent) => void;
   private onResizeRef: () => void;
+  private onMouseMoveRef: (event: MouseEvent) => void;
+  private onMouseDownRef: (event: MouseEvent) => void;
+  private onMouseLeaveRef: (event: MouseEvent) => void;
   private touchBar?: HTMLDivElement;
 
   constructor(app: DosApp, options?: WebRendererOptions) {
     this.options = options || {};
     this.root = resolveRoot(this.options.root);
+    this.shell = document.createElement("div");
     this.pre = document.createElement("pre");
+    this.overlay = document.createElement("div");
     this.runtime = createRuntime(app, Object.assign({}, this.options, { widgets: createDefaultWidgets }));
     this.onKeyDownRef = this.onKeyDown.bind(this);
     this.onResizeRef = this.resizeToRoot.bind(this);
+    this.onMouseMoveRef = this.onMouseMove.bind(this);
+    this.onMouseDownRef = this.onMouseDown.bind(this);
+    this.onMouseLeaveRef = this.onMouseLeave.bind(this);
     applyRootStyle(this.root);
+    applyShellStyle(this.shell);
     applyPreStyle(this.pre);
+    applyOverlayStyle(this.overlay);
     this.root.innerHTML = "";
-    this.root.appendChild(this.pre);
+    this.shell.appendChild(this.pre);
+    this.shell.appendChild(this.overlay);
+    this.root.appendChild(this.shell);
   }
 
   start(): Promise<WebRenderer> {
     var renderer = this;
     document.addEventListener("keydown", this.onKeyDownRef, false);
+    this.shell.addEventListener("mousemove", this.onMouseMoveRef, false);
+    this.shell.addEventListener("mousedown", this.onMouseDownRef, false);
+    this.shell.addEventListener("mouseleave", this.onMouseLeaveRef, false);
     if (this.options.autoResize !== false) {
       window.addEventListener("resize", this.onResizeRef, false);
       this.resizeToRoot();
@@ -60,6 +82,10 @@ export class WebRenderer {
     this.disposed = true;
     document.removeEventListener("keydown", this.onKeyDownRef, false);
     window.removeEventListener("resize", this.onResizeRef, false);
+    this.shell.removeEventListener("mousemove", this.onMouseMoveRef, false);
+    this.shell.removeEventListener("mousedown", this.onMouseDownRef, false);
+    this.shell.removeEventListener("mouseleave", this.onMouseLeaveRef, false);
+    this.stopCrtTimer();
     if (this.touchBar && this.touchBar.parentNode) {
       this.touchBar.parentNode.removeChild(this.touchBar);
     }
@@ -69,9 +95,12 @@ export class WebRenderer {
     var renderer = this;
     return this.runtime.render().then(function (frame) {
       if (!renderer.disposed) {
+        renderer.lastFrame = frame;
         renderer.pre.innerHTML = renderFrameToHtml(frame);
         renderer.pre.style.backgroundColor = frame.theme.background;
         renderer.pre.style.color = frame.theme.foreground;
+        renderer.applyMouseConfig(frame.config.mouse);
+        renderer.applyCrtConfig(frame.config.crt);
       }
       return frame;
     });
@@ -105,6 +134,136 @@ export class WebRenderer {
     var rows = Math.max(16, Math.floor((height - (mobile ? 48 : 0)) / lineHeight));
     this.runtime.setSize(cols, rows);
     this.render();
+  }
+
+  private onMouseMove(event: MouseEvent): void {
+    var renderer = this;
+    var point = this.mouseToCell(event);
+    if (!point) {
+      return;
+    }
+    this.runtime.dispatchMouse("move", point.x, point.y, event.button, event).then(function (handled) {
+      if (handled || renderer.runtime.shouldReload()) {
+        renderer.scheduleRender();
+      }
+    });
+  }
+
+  private onMouseDown(event: MouseEvent): void {
+    var renderer = this;
+    var point = this.mouseToCell(event);
+    if (!point) {
+      return;
+    }
+    event.preventDefault();
+    this.runtime.dispatchMouse("click", point.x, point.y, event.button, event).then(function (handled) {
+      if (handled || renderer.runtime.shouldReload()) {
+        renderer.scheduleRender();
+      }
+    });
+  }
+
+  private onMouseLeave(event: MouseEvent): void {
+    var renderer = this;
+    this.runtime.dispatchMouse("leave", 0, 0, event.button, event).then(function (changed) {
+      if (changed) {
+        renderer.scheduleRender();
+      }
+    });
+  }
+
+  private mouseToCell(event: MouseEvent): { x: number; y: number } | undefined {
+    if (!this.lastFrame || !this.lastFrame.config.mouse.enabled) {
+      return undefined;
+    }
+    var rect = this.pre.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      return undefined;
+    }
+    var x = Math.floor(((event.clientX - rect.left) / rect.width) * this.lastFrame.buffer.width);
+    var y = Math.floor(((event.clientY - rect.top) / rect.height) * this.lastFrame.buffer.height);
+    if (x < 0 || y < 0 || x >= this.lastFrame.buffer.width || y >= this.lastFrame.buffer.height) {
+      return undefined;
+    }
+    return { x: x, y: y };
+  }
+
+  private scheduleRender(): void {
+    var renderer = this;
+    if (this.renderPending) {
+      return;
+    }
+    this.renderPending = true;
+    var raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : function (cb: FrameRequestCallback) {
+      return window.setTimeout(cb, 16);
+    };
+    raf(function () {
+      renderer.renderPending = false;
+      renderer.render();
+    });
+  }
+
+  private applyMouseConfig(config: MouseConfig): void {
+    var cursor = config.enabled && config.hideSystemCursor ? "none" : "default";
+    this.root.style.cursor = cursor;
+    this.shell.style.cursor = cursor;
+    this.pre.style.cursor = cursor;
+  }
+
+  private applyCrtConfig(config: CrtEffectConfig): void {
+    if (!config.enabled) {
+      this.stopCrtTimer();
+      this.overlay.style.display = "none";
+      this.shell.style.borderRadius = "0";
+      this.shell.style.boxShadow = "none";
+      this.shell.style.transform = "none";
+      this.shell.style.filter = "none";
+      this.pre.style.textShadow = "none";
+      this.pre.style.transform = "none";
+      return;
+    }
+    var curvature = clamp(config.curvature, 0, 1);
+    this.overlay.style.display = "block";
+    this.overlay.style.backgroundImage =
+      (config.scanlines ? "repeating-linear-gradient(0deg, rgba(0,0,0,0.18) 0px, rgba(0,0,0,0.18) 1px, rgba(255,255,255,0.03) 2px, rgba(255,255,255,0.03) 4px)," : "") +
+      "radial-gradient(ellipse at center, rgba(255,255,255,0) 45%, rgba(0,0,0," +
+      clamp(config.vignette, 0, 0.85) +
+      ") 100%)";
+    this.shell.style.borderRadius = Math.round(8 + curvature * 42) + "px";
+    this.shell.style.boxShadow =
+      "inset 0 0 " +
+      Math.round(22 + curvature * 70) +
+      "px rgba(0,0,0,0.85), inset 0 0 10px rgba(0,255,102,0.18)";
+    this.shell.style.transform = "perspective(900px) scale(" + (1 - curvature * 0.018).toFixed(3) + ")";
+    this.pre.style.textShadow = "0 0 5px currentColor";
+    this.startCrtTimer(config);
+  }
+
+  private startCrtTimer(config: CrtEffectConfig): void {
+    var renderer = this;
+    this.stopCrtTimer();
+    this.crtTimer = setInterval(function () {
+      if (renderer.disposed || !renderer.lastFrame || !renderer.lastFrame.config.crt.enabled) {
+        return;
+      }
+      var crt = renderer.lastFrame.config.crt;
+      var jitter = clamp(crt.jitter, 0, 2);
+      var flicker = clamp(crt.flicker, 0, 1);
+      var noise = clamp(crt.noise, 0, 1);
+      var x = (Math.random() - 0.5) * jitter;
+      var y = (Math.random() - 0.5) * jitter;
+      var brightness = 1 + (Math.random() - 0.5) * flicker;
+      renderer.pre.style.transform = "translate(" + x.toFixed(2) + "px," + y.toFixed(2) + "px)";
+      renderer.shell.style.filter = "brightness(" + brightness.toFixed(3) + ")";
+      renderer.overlay.style.opacity = String(0.55 + Math.random() * noise);
+    }, Math.max(24, config.refreshRateMs));
+  }
+
+  private stopCrtTimer(): void {
+    if (this.crtTimer) {
+      clearInterval(this.crtTimer);
+      this.crtTimer = undefined;
+    }
   }
 
   private installTouchControls(): void {
@@ -233,14 +392,39 @@ function applyRootStyle(root: HTMLElement): void {
   root.style.minHeight = "100vh";
 }
 
+function applyShellStyle(shell: HTMLDivElement): void {
+  shell.style.position = "relative";
+  shell.style.width = "100%";
+  shell.style.height = "100vh";
+  shell.style.overflow = "hidden";
+  shell.style.backgroundColor = "#000000";
+  shell.style.transformOrigin = "50% 50%";
+}
+
 function applyPreStyle(pre: HTMLPreElement): void {
   pre.style.margin = "0";
   pre.style.padding = "0";
   pre.style.whiteSpace = "pre";
+  pre.style.position = "relative";
+  pre.style.zIndex = "1";
+  pre.style.minWidth = "100%";
+  pre.style.minHeight = "100%";
   pre.style.fontFamily = "Consolas, 'Lucida Console', 'Courier New', monospace";
   pre.style.letterSpacing = "0";
   pre.style.fontVariantLigatures = "none";
   pre.style.userSelect = "none";
+  pre.style.transformOrigin = "50% 50%";
+}
+
+function applyOverlayStyle(overlay: HTMLDivElement): void {
+  overlay.style.display = "none";
+  overlay.style.position = "absolute";
+  overlay.style.left = "0";
+  overlay.style.top = "0";
+  overlay.style.right = "0";
+  overlay.style.bottom = "0";
+  overlay.style.zIndex = "2";
+  overlay.style.pointerEvents = "none";
 }
 
 function isNavigationKey(sequence: string): boolean {
@@ -259,3 +443,6 @@ function escapeCss(value: string): string {
   return String(value).replace(/[;"<>]/g, "");
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}

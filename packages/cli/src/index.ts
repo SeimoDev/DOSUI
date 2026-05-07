@@ -232,9 +232,14 @@ function removeIfExists(file: string): void {
 }
 
 function serveStatic(root: string, port: number): void {
+  var resolvedRoot = path.resolve(root);
+  listenStatic(resolvedRoot, port, 20);
+}
+
+function listenStatic(root: string, port: number, attemptsLeft: number): void {
   var server = createServer(function (req, res) {
     var url = req.url ? req.url.split("?")[0] : "/";
-    var file = path.join(root, url === "/" ? "index.html" : decodeURIComponent(url));
+    var file = path.resolve(root, url === "/" ? "index.html" : decodeURIComponent(url).replace(/^\/+/, ""));
     if (!file.startsWith(root)) {
       res.writeHead(403);
       res.end("Forbidden");
@@ -250,8 +255,18 @@ function serveStatic(root: string, port: number): void {
     res.writeHead(200, { "Content-Type": type + "; charset=utf-8" });
     res.end(readFileSync(file));
   });
-  server.listen(port, function () {
-    console.log("DOSUI web dev server: http://localhost:" + port);
+  server.on("error", function (error: NodeJS.ErrnoException) {
+    if (error.code === "EADDRINUSE" && attemptsLeft > 1) {
+      var nextPort = port + 1;
+      console.warn("Port " + port + " is already in use, trying " + nextPort + "...");
+      listenStatic(root, nextPort, attemptsLeft - 1);
+      return;
+    }
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+  server.listen(port, "127.0.0.1", function () {
+    console.log("DOSUI web dev server: http://127.0.0.1:" + port);
   });
 }
 

@@ -8,9 +8,14 @@ import type {
   DosConfig,
   DosContext,
   DosKeyEvent,
+  DosMouseEvent,
+  DosMouseEventType,
   DosRoute,
   DosUiApi,
+  FocusRegion,
   KeyBinding,
+  MousePosition,
+  MouseRegion,
   RenderFrame,
   RouteHandler,
   RouteLocation,
@@ -66,6 +71,10 @@ export class DosRuntime<TState extends Record<string, unknown> = Record<string, 
   private options: RuntimeOptions<TState>;
   private routeStack: RouteLocation[];
   private activeBindings: KeyBinding[] = [];
+  private activeMouseRegions: MouseRegion[] = [];
+  private activeFocusRegions: FocusRegion[] = [];
+  private mousePosition?: MousePosition;
+  private focusedRegionId?: string;
   private needsReload = false;
   private themeOverride: DosConfig["theme"];
 
@@ -100,6 +109,8 @@ export class DosRuntime<TState extends Record<string, unknown> = Record<string, 
     var location = this.current();
     var route = this.app.routes[location.name];
     this.activeBindings = [];
+    this.activeMouseRegions = [];
+    this.activeFocusRegions = [];
     if (!route) {
       screen.title("Route error");
       screen.box({ x: 1, y: 2, width: resolved.screen.width - 2, height: 5, title: "Missing route", boxStyle: resolved.screen.boxStyle });
@@ -138,6 +149,12 @@ export class DosRuntime<TState extends Record<string, unknown> = Record<string, 
       }
     }
     if (!binding) {
+      if (sequence === "tab") {
+        return Promise.resolve(this.moveFocus(1));
+      }
+      if (sequence === "shift+tab") {
+        return Promise.resolve(this.moveFocus(-1));
+      }
       return Promise.resolve(false);
     }
     try {
@@ -155,6 +172,64 @@ export class DosRuntime<TState extends Record<string, unknown> = Record<string, 
     this.needsReload = true;
   }
 
+  setMousePosition(x: number, y: number, button?: number): boolean {
+    var next = {
+      x: Math.max(0, Math.floor(x)),
+      y: Math.max(0, Math.floor(y)),
+      button: button,
+      inside: true
+    };
+    var changed =
+      !this.mousePosition ||
+      this.mousePosition.x !== next.x ||
+      this.mousePosition.y !== next.y ||
+      this.mousePosition.button !== next.button ||
+      this.mousePosition.inside !== next.inside;
+    this.mousePosition = next;
+    if (changed) {
+      this.needsReload = true;
+    }
+    return changed;
+  }
+
+  clearMousePosition(): boolean {
+    var changed = Boolean(this.mousePosition && this.mousePosition.inside);
+    this.mousePosition = undefined;
+    if (changed) {
+      this.needsReload = true;
+    }
+    return changed;
+  }
+
+  dispatchMouse(type: DosMouseEventType, x: number, y: number, button?: number, raw?: unknown): Promise<boolean> {
+    var runtime = this;
+    if (type === "leave") {
+      return Promise.resolve(this.clearMousePosition());
+    }
+    var changed = this.setMousePosition(x, y, button);
+    var region = this.findMouseRegion(x, y);
+    if (type === "click" || type === "down") {
+      this.focusAt(x, y);
+    }
+    var event: DosMouseEvent = {
+      type: type,
+      x: Math.max(0, Math.floor(x)),
+      y: Math.max(0, Math.floor(y)),
+      button: button,
+      inside: true,
+      regionId: region && region.id,
+      raw: raw
+    };
+    var handler = region && !region.disabled ? (type === "move" ? region.onHover : type === "click" || type === "down" ? region.onClick : undefined) : undefined;
+    if (!handler) {
+      return Promise.resolve(changed);
+    }
+    return Promise.resolve(handler(event)).then(function () {
+      runtime.needsReload = true;
+      return true;
+    });
+  }
+
   shouldReload(): boolean {
     return this.needsReload;
   }
@@ -168,12 +243,14 @@ export class DosRuntime<TState extends Record<string, unknown> = Record<string, 
       nav: {
         goto: function (route: string, params?: Record<string, unknown>) {
           runtime.routeStack.push({ name: route, params: params || {} });
+          runtime.focusedRegionId = undefined;
           runtime.needsReload = true;
         },
         back: function () {
           if (runtime.routeStack.length > 1) {
             runtime.routeStack.pop();
           }
+          runtime.focusedRegionId = undefined;
           runtime.needsReload = true;
         },
         reload: function () {
@@ -214,6 +291,68 @@ export class DosRuntime<TState extends Record<string, unknown> = Record<string, 
           return runtime.themeOverride as RenderFrame["theme"];
         }
       },
+      mouse: {
+        current: function () {
+          return runtime.mousePosition && runtime.mousePosition.inside ? Object.assign({}, runtime.mousePosition) : undefined;
+        },
+        isOver: function (rect) {
+          var current = runtime.mousePosition;
+          return Boolean(
+            current &&
+              current.inside &&
+              current.x >= rect.x &&
+              current.y >= rect.y &&
+              current.x < rect.x + rect.width &&
+              current.y < rect.y + rect.height
+          );
+        },
+        rowIn: function (rect) {
+          var current = runtime.mousePosition;
+          if (
+            !current ||
+            !current.inside ||
+            current.x < rect.x ||
+            current.y < rect.y ||
+            current.x >= rect.x + rect.width ||
+            current.y >= rect.y + rect.height
+          ) {
+            return undefined;
+          }
+          return current.y - rect.y;
+        },
+        register: function (region: MouseRegion) {
+          runtime.activeMouseRegions.push(region);
+        }
+      },
+      focus: {
+        current: function () {
+          return runtime.currentFocusRegion();
+        },
+        id: function () {
+          return runtime.focusedRegionId;
+        },
+        isFocused: function (id: string) {
+          return runtime.focusedRegionId === id;
+        },
+        register: function (region: FocusRegion) {
+          runtime.activeFocusRegions.push(region);
+          if (!region.disabled && !runtime.focusedRegionId) {
+            runtime.focusedRegionId = region.id;
+          }
+        },
+        focus: function (id: string) {
+          return runtime.focusRegion(id);
+        },
+        next: function () {
+          return runtime.moveFocus(1);
+        },
+        previous: function () {
+          return runtime.moveFocus(-1);
+        },
+        list: function () {
+          return runtime.activeFocusRegions.slice();
+        }
+      },
       state: this.state,
       params: location.params || {},
       route: location
@@ -238,6 +377,74 @@ export class DosRuntime<TState extends Record<string, unknown> = Record<string, 
     screen.box({ x: 1, y: 2, width: Math.max(10, screen.buffer.width - 2), height: 6, title: "Error", boxStyle: "single" });
     screen.print(message, { x: 3, y: 4, width: Math.max(1, screen.buffer.width - 6), fg: "danger", bold: true });
     screen.status("Error");
+  }
+
+  private findMouseRegion(x: number, y: number): MouseRegion | undefined {
+    for (var i = this.activeMouseRegions.length - 1; i >= 0; i -= 1) {
+      var region = this.activeMouseRegions[i];
+      var rect = region.rect;
+      if (!region.disabled && x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height) {
+        return region;
+      }
+    }
+    return undefined;
+  }
+
+  private currentFocusRegion(): FocusRegion | undefined {
+    if (!this.focusedRegionId) {
+      return undefined;
+    }
+    for (var i = 0; i < this.activeFocusRegions.length; i += 1) {
+      if (this.activeFocusRegions[i].id === this.focusedRegionId) {
+        return this.activeFocusRegions[i];
+      }
+    }
+    return undefined;
+  }
+
+  private focusRegion(id: string): boolean {
+    for (var i = 0; i < this.activeFocusRegions.length; i += 1) {
+      var region = this.activeFocusRegions[i];
+      if (region.id === id && !region.disabled) {
+        if (this.focusedRegionId !== id) {
+          this.focusedRegionId = id;
+          this.needsReload = true;
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private focusAt(x: number, y: number): boolean {
+    for (var i = this.activeFocusRegions.length - 1; i >= 0; i -= 1) {
+      var region = this.activeFocusRegions[i];
+      var rect = region.rect;
+      if (!region.disabled && x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height) {
+        return this.focusRegion(region.id);
+      }
+    }
+    return false;
+  }
+
+  private moveFocus(direction: 1 | -1): boolean {
+    var regions = this.activeFocusRegions.filter(function (region) {
+      return !region.disabled;
+    });
+    if (regions.length === 0) {
+      return false;
+    }
+    var currentIndex = -1;
+    for (var i = 0; i < regions.length; i += 1) {
+      if (regions[i].id === this.focusedRegionId) {
+        currentIndex = i;
+        break;
+      }
+    }
+    var nextIndex = currentIndex < 0 ? (direction > 0 ? 0 : regions.length - 1) : (currentIndex + direction + regions.length) % regions.length;
+    this.focusedRegionId = regions[nextIndex].id;
+    this.needsReload = true;
+    return true;
   }
 }
 
@@ -269,4 +476,3 @@ function createEmptyWidgets(_ctx: DosContext | undefined): DosUiApi {
     error: unavailable
   };
 }
-

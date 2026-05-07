@@ -2,11 +2,13 @@
 
 ## Config
 
-`dosui.config.ts` exports `defineConfig({ theme, screen, targets, keymap, legacy })`.
+`dosui.config.ts` exports `defineConfig({ theme, screen, targets, keymap, crt, mouse, legacy })`.
 
 - `theme`: black-background DOS palette with configurable `primary`, `accent`, `success`, `warning`, `danger`, and `muted` colors.
 - `screen`: fixed character geometry, CJK width handling, and box style.
 - `targets`: Web/TUI target options, including Termux Browser touch controls.
+- `crt`: optional Web CRT simulation with `enabled`, `curvature`, `flicker`, `jitter`, `noise`, `scanlines`, `vignette`, and `refreshRateMs`.
+- `mouse`: pointer capture options with `enabled`, `hideSystemCursor`, `hoverSelection`, and `click`.
 - `legacy`: IE11-oriented legacy build flags.
 
 ## Runtime
@@ -22,8 +24,13 @@ Each render creates a `ctx` with:
 - `ctx.nav.goto/back/reload/current`
 - `ctx.keys.bind/unbind/list`
 - `ctx.theme.current/use/setAccent`
+- `ctx.mouse.current/isOver/rowIn/register`
+- `ctx.focus.current/id/isFocused/register/focus/next/previous/list`
+
+Mouse-aware widgets register character-cell regions during render. Menus, tabs, and tables highlight hovered items automatically; tables can also receive `onHover(index, row)` and `onSelect(index, row)` callbacks to sync pointer selection into app state.
+
+Focus-aware widgets register focus regions during render. The runtime handles `Tab` and `Shift+Tab` by default, cycling through enabled regions in render order. Menus, tabs, search/input fields, forms, and tables expose focus visuals automatically; application code can use `ctx.focus.id()` to scope keyboard behavior to the active region.
 
 ## Data Flow
 
 Business code calls command-style APIs. The runtime records key bindings and draws widgets into a virtual character buffer. Web and TUI renderers diff or serialize the buffer, normalize input events, dispatch actions, and re-render.
-
