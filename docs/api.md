@@ -6,7 +6,8 @@
 
 - `theme`: black-background DOS palette with configurable `primary`, `accent`, `success`, `warning`, `danger`, and `muted` colors.
 - `screen`: fixed character geometry, CJK width handling, and box style.
-- `targets`: Web/TUI target options, including Termux Browser touch controls.
+- `targets`: Web/TUI target options, including Termux Browser touch controls and `targets.web.pixelMerge`.
+- `targets.web.pixelMerge`: Web-only low-resolution compositor. It defaults to enabled and merges viewports larger than the 960x540 target down to a 540p surface before scaling back to the screen. Use `false` to disable it or `{ enabled: true, targetHeight: 540 }` to tune the target height.
 - `crt`: optional Web CRT simulation with `enabled`, `curvature`, `edgeRefraction`, `edgeRefractionWidth`, `flicker`, `jitter`, `noise`, `scanlines`, `vignette`, and `refreshRateMs`.
 - `mouse`: pointer capture options with `enabled`, `hideSystemCursor`, `cursor`, `hoverSelection`, and `click`. `cursor` can be `"cell"`, `"hidden"`, or `"system"`; `"cell"` hides the browser cursor and draws a glowing DOS character cell at the hooked mouse position.
 - `legacy`: IE11-oriented legacy build flags.

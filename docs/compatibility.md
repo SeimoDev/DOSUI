@@ -6,6 +6,8 @@ The Web renderer writes to a single `<pre>` node with inline `<span>` styles. It
 
 The legacy Web build imports `core-js/stable`, bundles as an IIFE, and targets ES5 syntax. Application code should avoid platform APIs that cannot be polyfilled in IE11.
 
+High-resolution Web viewports are automatically rendered through a low-resolution compositor. By default DOSUI lays out the character surface at 540p when the viewport exceeds the 960x540 target, then scales that surface back up with nearest-neighbor-style rendering so adjacent device pixels are visually merged. Narrow portrait/mobile viewports keep native responsive layout to avoid collapsing the character grid. Disable it with `targets.web.pixelMerge: false` or change the target with `targets.web.pixelMerge.targetHeight`.
+
 CRT simulation is a Web-only visual layer. When `crt.enabled` is true, DOSUI wraps the character screen in a single warped viewport that applies continuous SVG displacement for barrel-style edge curvature, glass highlight/darkening, inset vignette, scanlines, text glow, random brightness flicker, and sub-pixel jitter. Edge refraction does not duplicate the character screen or change the virtual character buffer.
 
 Mouse capture is also Web-only. When `mouse.enabled` is true, pointer movement is mapped to character-cell coordinates. With the default hooked cursor mode, the browser cursor is hidden over the DOSUI viewport and DOSUI draws a single glowing character-cell cursor at the mapped position. Set `mouse.cursor` to `"hidden"` for a fully hidden pointer or `"system"` to keep the browser pointer. Legacy builds keep the same API, but older browsers may show reduced visual CRT fidelity.

@@ -22,7 +22,11 @@ export default defineConfig({
     web: {
       root: "#app",
       termux: true,
-      legacy: true
+      legacy: true,
+      pixelMerge: {
+        enabled: true,
+        targetHeight: 480
+      }
     }
   },
   crt: {

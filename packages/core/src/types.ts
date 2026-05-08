@@ -66,11 +66,17 @@ export interface ScreenConfig {
   boxStyle: BoxStyleName;
 }
 
+export interface PixelMergeConfig {
+  enabled: boolean;
+  targetHeight: number;
+}
+
 export interface TargetConfig {
   web?: {
     root?: string;
     termux?: boolean;
     legacy?: boolean;
+    pixelMerge?: boolean | Partial<PixelMergeConfig>;
   };
   tui?: {
     stdin?: unknown;

@@ -1,6 +1,6 @@
 {
   "name": "@dosui/web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "IE11-compatible DOM renderer and browser adapter for DOSUI.",
   "type": "module",
   "license": "GPL-3.0-only",

@@ -1,6 +1,6 @@
 {
   "name": "@dosui/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Core runtime, screen buffer, routing, theme, and input APIs for DOSUI.",
   "type": "module",
   "license": "GPL-3.0-only",

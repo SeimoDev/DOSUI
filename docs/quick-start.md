@@ -70,4 +70,16 @@ export default defineConfig({
 });
 ```
 
+High-resolution Web viewports are merged down to a 540p surface by default. Override it in `dosui.config.ts`:
+
+```ts
+export default defineConfig({
+  targets: {
+    web: {
+      pixelMerge: { enabled: true, targetHeight: 540 }
+    }
+  }
+});
+```
+
 Keyboard focus is automatic for built-in widgets. Press `Tab` or `Shift+Tab` to move between focus regions; use `ctx.focus.id()` when route code needs to make arrow keys or Enter apply only to the focused widget.

@@ -6,6 +6,7 @@ import {
   type DosConfig,
   type DosKeyEvent,
   type MouseConfig,
+  type PixelMergeConfig,
   type RenderFrame,
   type RuntimeOptions,
   type ScreenSegment
@@ -18,12 +19,24 @@ export interface WebRendererOptions extends RuntimeOptions {
   termux?: boolean;
   autoResize?: boolean;
   touchControls?: boolean;
+  pixelMerge?: boolean | Partial<PixelMergeConfig>;
+}
+
+export interface PixelMergeViewport {
+  active: boolean;
+  width: number;
+  height: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  targetHeight: number;
 }
 
 export class WebRenderer {
   readonly runtime: ReturnType<typeof createRuntime>;
   private root: HTMLElement;
   private shell: HTMLDivElement;
+  private surface: HTMLDivElement;
   private pre: HTMLPreElement;
   private warpSvg: SVGSVGElement;
   private warpFilter: SVGFilterElement;
@@ -37,6 +50,15 @@ export class WebRenderer {
   private disposed = false;
   private lastFrame?: RenderFrame;
   private mouseCell?: { x: number; y: number };
+  private pixelMerge: PixelMergeViewport = {
+    active: false,
+    width: 0,
+    height: 0,
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    targetHeight: 540
+  };
   private renderPending = false;
   private crtTimer?: ReturnType<typeof setInterval>;
   private onKeyDownRef: (event: KeyboardEvent) => void;
@@ -50,6 +72,7 @@ export class WebRenderer {
     this.options = options || {};
     this.root = resolveRoot(this.options.root);
     this.shell = document.createElement("div");
+    this.surface = document.createElement("div");
     this.pre = document.createElement("pre");
     var warp = createWarpFilter();
     this.warpSvg = warp.svg;
@@ -68,17 +91,19 @@ export class WebRenderer {
     this.onMouseLeaveRef = this.onMouseLeave.bind(this);
     applyRootStyle(this.root);
     applyShellStyle(this.shell);
+    applySurfaceStyle(this.surface);
     applyPreStyle(this.pre);
     applyWarpSvgStyle(this.warpSvg);
     applyGlassLayerStyle(this.glassLayer);
     applyOverlayStyle(this.overlay);
     applyMouseCursorStyle(this.mouseCursor);
     this.root.innerHTML = "";
-    this.shell.appendChild(this.warpSvg);
-    this.shell.appendChild(this.pre);
-    this.shell.appendChild(this.glassLayer);
-    this.shell.appendChild(this.overlay);
-    this.shell.appendChild(this.mouseCursor);
+    this.surface.appendChild(this.warpSvg);
+    this.surface.appendChild(this.pre);
+    this.surface.appendChild(this.glassLayer);
+    this.surface.appendChild(this.overlay);
+    this.surface.appendChild(this.mouseCursor);
+    this.shell.appendChild(this.surface);
     this.root.appendChild(this.shell);
   }
 
@@ -148,16 +173,43 @@ export class WebRenderer {
   private resizeToRoot(): void {
     var width = this.root.clientWidth || window.innerWidth || 800;
     var height = this.root.clientHeight || window.innerHeight || 400;
-    var mobile = width < 520 || this.options.termux || isTermuxBrowserLike();
+    var viewport = this.applyPixelMerge(width, height);
+    var mobile = viewport.width < 520 || this.options.termux || isTermuxBrowserLike();
     var fontSize = mobile ? 12 : 15;
     var lineHeight = Math.round(fontSize * 1.28);
     var charWidth = Math.max(7, Math.round(fontSize * 0.62));
     this.pre.style.fontSize = fontSize + "px";
     this.pre.style.lineHeight = lineHeight + "px";
-    var cols = Math.max(40, Math.floor(width / charWidth));
-    var rows = Math.max(16, Math.floor((height - (mobile ? 48 : 0)) / lineHeight));
+    var cols = Math.max(40, Math.floor(viewport.width / charWidth));
+    var rows = Math.max(16, Math.floor((viewport.height - (mobile ? 48 : 0)) / lineHeight));
     this.runtime.setSize(cols, rows);
     this.render();
+  }
+
+  private applyPixelMerge(width: number, height: number): PixelMergeViewport {
+    this.pixelMerge = resolvePixelMergeViewport(width, height, this.currentPixelMergeConfig());
+    this.surface.style.width = Math.round(this.pixelMerge.width) + "px";
+    this.surface.style.height = Math.round(this.pixelMerge.height) + "px";
+    this.surface.setAttribute("data-dosui-pixel-merge", this.pixelMerge.active ? "540p" : "native");
+    this.surface.setAttribute("data-dosui-target-height", String(this.pixelMerge.targetHeight));
+    this.surface.style.imageRendering = this.pixelMerge.active ? "pixelated" : "auto";
+    this.surface.style.setProperty("-ms-interpolation-mode", this.pixelMerge.active ? "nearest-neighbor" : "auto");
+    this.applySurfaceTransform(this.lastFrame && this.lastFrame.config.crt.enabled ? this.lastFrame.config.crt : undefined);
+    return this.pixelMerge;
+  }
+
+  private currentPixelMergeConfig(): boolean | Partial<PixelMergeConfig> | undefined {
+    if (this.options.pixelMerge !== undefined) {
+      return this.options.pixelMerge;
+    }
+    var optionTargets = this.options.config && this.options.config.targets;
+    var optionWeb = optionTargets && optionTargets.web;
+    if (optionWeb && optionWeb.pixelMerge !== undefined) {
+      return optionWeb.pixelMerge;
+    }
+    var appConfig = this.runtime.app.config;
+    var appWeb = appConfig && appConfig.targets && appConfig.targets.web;
+    return appWeb && appWeb.pixelMerge;
   }
 
   private onMouseMove(event: MouseEvent): void {
@@ -238,6 +290,7 @@ export class WebRenderer {
     var cursor = config.enabled && (mode === "cell" || mode === "hidden") ? "none" : "default";
     this.root.style.cursor = cursor;
     this.shell.style.cursor = cursor;
+    this.surface.style.cursor = cursor;
     this.pre.style.cursor = cursor;
     if (!config.enabled || mode !== "cell") {
       this.mouseCursor.style.display = "none";
@@ -255,24 +308,26 @@ export class WebRenderer {
       return;
     }
     var preRect = this.pre.getBoundingClientRect();
-    var shellRect = this.shell.getBoundingClientRect();
+    var surfaceRect = this.surface.getBoundingClientRect();
     if (!preRect.width || !preRect.height) {
       this.mouseCursor.style.display = "none";
       return;
     }
     var cellWidth = preRect.width / Math.max(1, frame.buffer.width);
     var cellHeight = preRect.height / Math.max(1, frame.buffer.height);
+    var localCellWidth = cellWidth / Math.max(0.0001, this.pixelMerge.scale);
+    var localCellHeight = cellHeight / Math.max(0.0001, this.pixelMerge.scale);
     var color = escapeCss(frame.theme.primary || frame.theme.selectionBackground || "#00ff66");
     this.mouseCursor.style.display = "block";
-    this.mouseCursor.style.left = preRect.left - shellRect.left + this.mouseCell.x * cellWidth + "px";
-    this.mouseCursor.style.top = preRect.top - shellRect.top + this.mouseCell.y * cellHeight + "px";
-    this.mouseCursor.style.width = Math.max(1, cellWidth) + "px";
-    this.mouseCursor.style.height = Math.max(1, cellHeight) + "px";
+    this.mouseCursor.style.left = (preRect.left - surfaceRect.left) / this.pixelMerge.scale + this.mouseCell.x * localCellWidth + "px";
+    this.mouseCursor.style.top = (preRect.top - surfaceRect.top) / this.pixelMerge.scale + this.mouseCell.y * localCellHeight + "px";
+    this.mouseCursor.style.width = Math.max(1, localCellWidth) + "px";
+    this.mouseCursor.style.height = Math.max(1, localCellHeight) + "px";
     this.mouseCursor.style.backgroundColor = color;
     this.mouseCursor.style.borderColor = color;
     this.mouseCursor.style.boxShadow =
       "0 0 " +
-      Math.max(8, Math.round(cellHeight * 0.85)) +
+      Math.max(8, Math.round(localCellHeight * 0.85)) +
       "px " +
       color +
       ", inset 0 0 4px rgba(255,255,255,0.85)";
@@ -283,10 +338,10 @@ export class WebRenderer {
       this.stopCrtTimer();
       this.glassLayer.style.display = "none";
       this.overlay.style.display = "none";
-      this.shell.style.borderRadius = "0";
-      this.shell.style.boxShadow = "none";
-      this.shell.style.transform = "none";
-      this.shell.style.filter = "none";
+      this.surface.style.borderRadius = "0";
+      this.surface.style.boxShadow = "none";
+      this.surface.style.filter = "none";
+      this.applySurfaceTransform(undefined);
       this.pre.style.filter = "none";
       this.pre.style.textShadow = "none";
       this.pre.style.transform = "none";
@@ -302,12 +357,12 @@ export class WebRenderer {
       "radial-gradient(ellipse at center, rgba(255,255,255,0) 45%, rgba(0,0,0," +
       clamp(config.vignette, 0, 0.85) +
       ") 100%)";
-    this.shell.style.borderRadius = Math.round(10 + curvature * 54 + clamp(config.edgeRefraction, 0, 1) * 18) + "px";
-    this.shell.style.boxShadow =
+    this.surface.style.borderRadius = Math.round(10 + curvature * 54 + clamp(config.edgeRefraction, 0, 1) * 18) + "px";
+    this.surface.style.boxShadow =
       "inset 0 0 " +
       Math.round(22 + curvature * 70) +
       "px rgba(0,0,0,0.82), inset 0 0 10px rgba(0,255,102,0.18)";
-    this.shell.style.transform = "perspective(900px) scale(" + (1 - curvature * 0.018).toFixed(3) + ")";
+    this.applySurfaceTransform(config);
     this.pre.style.textShadow = "0 0 5px currentColor";
     this.pre.style.transform = screenTransform(config, 0, 0);
     this.startCrtTimer(config);
@@ -329,7 +384,7 @@ export class WebRenderer {
       var brightness = 1 + (Math.random() - 0.5) * flicker;
       renderer.pre.style.transform = screenTransform(crt, x, y);
       renderer.mouseCursor.style.transform = "translate(" + x.toFixed(2) + "px," + y.toFixed(2) + "px)";
-      renderer.shell.style.filter = "brightness(" + brightness.toFixed(3) + ")";
+      renderer.surface.style.filter = "brightness(" + brightness.toFixed(3) + ")";
       renderer.overlay.style.opacity = String(0.55 + Math.random() * noise);
     }, Math.max(24, config.refreshRateMs));
   }
@@ -383,6 +438,21 @@ export class WebRenderer {
     this.glassLayer.style.backgroundImage = cornerGlassBackground(strength, clamp(config.edgeRefractionWidth, 0.02, 0.2));
     this.glassLayer.style.boxShadow = cornerGlassShadow(strength, curvature);
     this.glassLayer.style.opacity = String(0.46 + strength * 0.28);
+  }
+
+  private applySurfaceTransform(config?: CrtEffectConfig): void {
+    var transform =
+      "translate(" +
+      this.pixelMerge.offsetX.toFixed(2) +
+      "px," +
+      this.pixelMerge.offsetY.toFixed(2) +
+      "px) scale(" +
+      this.pixelMerge.scale.toFixed(4) +
+      ")";
+    if (config && config.enabled) {
+      transform += " perspective(900px) scale(" + (1 - clamp(config.curvature, 0, 1) * 0.018).toFixed(3) + ")";
+    }
+    this.surface.style.transform = transform;
   }
 
   private installTouchControls(): void {
@@ -473,6 +543,57 @@ export function isTermuxBrowserLike(userAgent?: string): boolean {
   return /Android/i.test(ua) && (/Termux/i.test(ua) || /Mobile/i.test(ua));
 }
 
+export function resolvePixelMergeViewport(
+  width: number,
+  height: number,
+  setting?: boolean | Partial<PixelMergeConfig>
+): PixelMergeViewport {
+  var config = normalizePixelMergeConfig(setting);
+  var safeWidth = Math.max(1, Math.floor(width));
+  var safeHeight = Math.max(1, Math.floor(height));
+  var targetHeight = Math.max(240, Math.floor(config.targetHeight || 540));
+  var targetWidth = Math.round(targetHeight * (16 / 9));
+  if (!config.enabled || safeHeight <= targetHeight || safeWidth <= targetWidth) {
+    return {
+      active: false,
+      width: safeWidth,
+      height: safeHeight,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+      targetHeight: targetHeight
+    };
+  }
+  var aspect = safeWidth / safeHeight;
+  var mergedHeight = targetHeight;
+  var mergedWidth = Math.max(1, Math.round(mergedHeight * aspect));
+  var scale = Math.min(safeWidth / mergedWidth, safeHeight / mergedHeight);
+  var renderedWidth = mergedWidth * scale;
+  var renderedHeight = mergedHeight * scale;
+  return {
+    active: true,
+    width: mergedWidth,
+    height: mergedHeight,
+    scale: scale,
+    offsetX: (safeWidth - renderedWidth) / 2,
+    offsetY: (safeHeight - renderedHeight) / 2,
+    targetHeight: targetHeight
+  };
+}
+
+function normalizePixelMergeConfig(setting?: boolean | Partial<PixelMergeConfig>): PixelMergeConfig {
+  if (setting === false) {
+    return { enabled: false, targetHeight: 540 };
+  }
+  if (setting === true || !setting) {
+    return { enabled: true, targetHeight: 540 };
+  }
+  return {
+    enabled: setting.enabled !== false,
+    targetHeight: typeof setting.targetHeight === "number" ? setting.targetHeight : 540
+  };
+}
+
 function segmentToHtml(segment: ScreenSegment): string {
   var fg = segment.style.inverse ? segment.style.bg : segment.style.fg;
   var bg = segment.style.inverse ? segment.style.fg : segment.style.bg;
@@ -518,7 +639,21 @@ function applyShellStyle(shell: HTMLDivElement): void {
   shell.style.height = "100vh";
   shell.style.overflow = "hidden";
   shell.style.backgroundColor = "#000000";
-  shell.style.transformOrigin = "50% 50%";
+}
+
+function applySurfaceStyle(surface: HTMLDivElement): void {
+  surface.setAttribute("data-dosui-surface", "screen");
+  surface.setAttribute("data-dosui-pixel-merge", "native");
+  surface.style.position = "absolute";
+  surface.style.left = "0";
+  surface.style.top = "0";
+  surface.style.width = "100%";
+  surface.style.height = "100%";
+  surface.style.overflow = "hidden";
+  surface.style.backgroundColor = "#000000";
+  surface.style.transformOrigin = "0 0";
+  surface.style.willChange = "transform";
+  surface.style.imageRendering = "auto";
 }
 
 function applyPreStyle(pre: HTMLPreElement): void {

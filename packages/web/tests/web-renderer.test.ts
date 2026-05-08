@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, defineApp, defineRoute } from "@dosui/core";
-import { isTermuxBrowserLike, renderFrameToHtml } from "../src";
+import { isTermuxBrowserLike, renderFrameToHtml, resolvePixelMergeViewport } from "../src";
 
 describe("web renderer", function () {
   it("renders escaped HTML spans from a frame", async function () {
@@ -38,5 +38,20 @@ describe("web renderer", function () {
 
   it("detects mobile Termux-like browsers", function () {
     expect(isTermuxBrowserLike("Mozilla/5.0 Android Mobile Termux")).toBe(true);
+  });
+
+  it("merges high-resolution viewports down to a 540p surface", function () {
+    expect(resolvePixelMergeViewport(1920, 1080)).toEqual({
+      active: true,
+      width: 960,
+      height: 540,
+      scale: 2,
+      offsetX: 0,
+      offsetY: 0,
+      targetHeight: 540
+    });
+    expect(resolvePixelMergeViewport(800, 500).active).toBe(false);
+    expect(resolvePixelMergeViewport(390, 844).active).toBe(false);
+    expect(resolvePixelMergeViewport(1920, 1080, false).active).toBe(false);
   });
 });

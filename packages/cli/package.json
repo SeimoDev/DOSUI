@@ -1,6 +1,6 @@
 {
   "name": "@dosui/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "CLI for creating, developing, and building DOSUI apps.",
   "type": "module",
   "license": "GPL-3.0-only",

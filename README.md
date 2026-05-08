@@ -4,6 +4,8 @@ DOSUI is a TypeScript framework for building black-background DOS-style applicat
 
 The Web renderer also supports optional CRT monitor simulation and mouse capture: the viewport can show curved glass, edge refraction, scanlines, flicker, and jitter; pointer movement is mapped onto character cells, the hooked cursor can appear as a glowing DOS cell, and widgets can highlight rows or menu items under the pointer.
 
+On high-resolution Web viewports, DOSUI automatically composites the screen at 540p and scales it back up for a merged-pixel DOS display.
+
 ## Packages
 
 - `@dosui/core`: app definition, runtime, routing, themes, key bindings, virtual screen buffer.

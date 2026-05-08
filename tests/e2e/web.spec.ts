@@ -75,6 +75,22 @@ test("serves a self-contained Linux TUI launcher", async ({ request }) => {
   expect(body).toContain("__DOSUI_TUI_BUNDLE_9f79b50e__");
 });
 
+test("high-resolution viewports use a merged 540p surface", async ({ page }) => {
+  await page.goto("/");
+  const surface = page.locator('[data-dosui-surface="screen"]');
+  await expect(surface).toHaveAttribute("data-dosui-target-height", "540");
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width > 960 && viewport.height > 540) {
+    await expect(surface).toHaveAttribute("data-dosui-pixel-merge", "540p");
+    const height = await surface.evaluate(function (element) {
+      return (element as HTMLElement).style.height;
+    });
+    expect(height).toBe("540px");
+  } else {
+    await expect(surface).toHaveAttribute("data-dosui-pixel-merge", "native");
+  }
+});
+
 test("mobile viewport keeps the character screen visible", async ({ page }) => {
   await page.goto("/");
   await page.setViewportSize({ width: 390, height: 844 });
